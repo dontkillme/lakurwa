@@ -7,12 +7,15 @@
 //              chance: 0.6,                       chance per roll (default 1)
 //              max: 10,                           most it holds (1 = it doesn't pile up)
 //              needs: { potatoes: 1, water: 1 },  optional: taken per roll from the object's own input store o.input
-//              icon: '💧', unit: 'L' }             shown over the object with the amount (unit: else the item's unit)
+//              icon: '💧', unit: 'L',              shown over the object with the amount (unit: else the item's unit)
+//              startFull: true,                   a new game / newly placed object starts full (wild mushrooms on the map)
+//              regrow: true,                      gathering everything restarts the timer (grows back `every` minutes later)
+//              hideEmpty: true }                  not drawn while there is nothing (picked mushrooms)
 //   State on the object: o.prod (amount waiting), o.prodNext (game time of the next roll), o.input (for `needs`).
 //   Only built objects produce; a roll that finds the object full (or without inputs) makes nothing.
 //
 // SPECIAL ACTIONS - a furniture entry with `actions: ['gather', …]`, keys of LK.OBJ_ACTIONS:
-//   { label(o) → text (item menu, log), can(o, c) → bool, work: base seconds, skill: speeds it up,
+//   { label(o) → text (item menu, log), can(o, c) → bool, work: base seconds, skill: speeds it up (or time(o, c) → seconds),
 //     run(o, c) → does it, staff: maintenance staff do it by themselves when nothing needs fixing }
 //   The owner uses them with E (outside the bar: the item menu, main.js LK.itemActions; inside: E next to it).
 //   Future ideas fit here: 'load' (put potatoes + water into a distiller → o.input), 'harvest' (corn), …
@@ -31,6 +34,7 @@ LK.OBJ_ACTIONS = {
       const p = LK.FURNITURE[o.type].produce, n = Math.floor(o.prod || 0);
       if (n < 1) return false;
       o.prod -= n;
+      if (p.regrow && o.prod < 1) o.prodNext = LK.state.time + p.every;   // picked clean: grows back from now
       c.cargo = c.cargo || LK.emptyCargo();
       c.cargo[p.cat][p.item] = (c.cargo[p.cat][p.item] || 0) + n;
       c.load = LK.cargoLoad(c.cargo);
@@ -53,7 +57,7 @@ LK.produceUpdate = function () {
   for (const o of S.world.objects) {
     const p = (LK.FURNITURE[o.type] || {}).produce;
     if (!p || !o.built) continue;
-    if (o.prodNext == null) { o.prodNext = S.time + p.every; o.prod = o.prod || 0; continue; }
+    if (o.prodNext == null) { o.prodNext = S.time + p.every; o.prod = o.prod != null ? o.prod : p.startFull ? (p.max || 1) : 0; continue; }
     let guard = 50;                                           // a long jump in time: catch up (bounded)
     while (S.time >= o.prodNext && guard-- > 0) {
       o.prodNext += p.every;
@@ -89,7 +93,7 @@ LK.JOBS.objAction = function (c, j) {
     if (r) {
       j.phase = 'wait';
       c.faceTo(o.x + 0.5, o.y + 0.5);
-      c.startWork(LK.skillTime(A.work || 2, c, A.skill || 'tinkering'), A.label(o), () => {
+      c.startWork(A.time ? A.time(o, c) : LK.skillTime(A.work || 2, c, A.skill || 'tinkering'), A.label(o), () => {
         if (w.objects.includes(o) && A.can(o, c)) { A.run(o, c); if (A.skill) c.gainXp(A.skill, 0.1); }
         j.phase = 'end';
       }, 'interact');
@@ -112,10 +116,16 @@ LK.findActionJob = function (c) {
   return best ? LK.newJob('objAction', best) : null;
 };
 // E on furniture with special actions that has none available now (an empty well…): a short reply instead of nothing / picking it up
-LK.idleObjSay = function (p, o) {
+// pointed: the owner points at it (outside items); harvestable things (trees, rocks) only answer then: "I need an axe"
+LK.idleObjSay = function (p, o, pointed) {
   const def = LK.FURNITURE[o.type] || {};
   if (!(def.actions || []).length || LK.objActions(o, p).length) return false;
   if (!o.built) return false;                                  // a blueprint: E builds it (fix)
+  if (def.harvest && !def.produce) {
+    if (!pointed) return false;
+    p.say(LK.t('say.needTool', { tool: LK.toolNames ? LK.toolNames(def.harvest.tool) : def.harvest.tool }), 1.8);
+    return true;
+  }
   p.say(def.produce ? LK.t('say.nothingYet', { name: LK.prodName(def.produce) }) : LK.t('say.nothingHere'), 1.5);
   return true;
 };

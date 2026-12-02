@@ -104,13 +104,15 @@ LK.LANGS.pl = {
   'touch.attackTip': 'Atak',
   'touch.run': 'Bieg',
   'touch.runTip': 'Bieg wł. / wył. (kosztuje kondycję)',
+  'touch.drop': 'Odłóż',
+  'touch.dropTip': 'Odłóż to, co niesiesz (skrzynka)',
   'hud.clock': 'Dzień {day} {time}',
   'hud.repTitle': 'Reputacja. Szansa, że podróżny zajrzy: {total} % = reputacja {rep} % + ozdoby {decor} % ({n} w środku, czyste i zbudowane) + wielkość {size} % ({tiles} pól baru)',
   'hud.guests': 'gości: {guests}, zamówień: {orders}',
   'hud.rentNow': 'zbierają teraz: {rent} M',
   'hud.rentDay': 'dzień {day}: {rent} M',
   'hud.rentWarn': ' · ⚠ {w}/{max}',
-  'hud.rentTitle': 'Czynsz dla {order}: {perTile} M × {tiles} pól baru + {perTent} M × {tents} namiotów na wynajem, co {every} dni w południe. ' +
+  'hud.rentTitle': 'Czynsz dla {order}: {tilesText} baru + {perTent} M × {tents} namiotów na wynajem, co {every} dni w południe. ' +
     'Brak pieniędzy = zabierają pieniądze i zapasy oraz dają ostrzeżenie; {max} ostrzeżenia zamykają bar; {clear} opłacone wizyty z rzędu je kasują.',
   'dev.badgeTip': 'Tryb dewelopera (F2 przełącza)',
   'dev.cup': 'Kufel (T)',
@@ -236,6 +238,8 @@ LK.LANGS.pl = {
   'log.noMats': 'Za mało materiałów na: {name}.',
   'log.planBought': 'Nowy plan w bibliotece: {name}.',
   'log.planOwned': 'Masz już plan: {name}.',
+  'fx.planNew': 'Nowy plan!',
+  'fx.planFrom': 'od: {guest}',
   'log.planGift': '{guest} był zadowolony i zostawił ci plan: {name}!',
   'say.planGift': 'Masz, plan – mi się już nie przyda.',
   'say.benchBusy': 'Ktoś już tam pracuje.',
@@ -245,6 +249,29 @@ LK.LANGS.pl = {
   'furn.watergather': 'Zbieracz wody',
   'ing.dirtyWater': 'Brudna woda',
   'act.gather': 'Zbierz {n} {unit}: {name}',
+  'act.pickBox': 'Podnieś skrzynkę ({n} szt.)',
+  'log.dropped': '{name} odstawia skrzynkę: {items}.',
+  'log.droppedFull': '{name}: magazyn pełny – zostawia {items} w skrzynce na podłodze.',
+  'say.droppedFull': 'Nie ma miejsca! Zostawiam tutaj.',
+  'log.boxPicked': '{name} podnosi skrzynkę: {items}.',
+  'log.ratBox': 'Szczur gryzie skrzynkę, którą ktoś zostawił!',
+  'say.dropped': 'Uff. Odstawione.',
+  'say.nothingToDrop': 'Nic nie niosę.',
+  'say.noRoomDrop': 'Nie ma tu miejsca, żeby to odstawić.',
+  'say.boxPicked': 'Mam skrzynkę.',
+  'furn.dropBox': 'Odstawiona skrzynka',
+  'act.chop': 'Zetnij: {name}',
+  'act.break': 'Rozbij: {name}',
+  'act.pullAxe': 'Wyciągnij siekierę',
+  'act.chopWall': 'Rąbie płot',
+  'act.breakWall': 'Rozbija ścianę',
+  'log.harvested': '{who}: {what} z tego, co było tu: {name}.',
+  'say.needTool': 'Potrzebuję: {tool}.',
+  'say.harvestNothing': 'Nic przydatnego…',
+  'say.pulledAxe': 'Siekiera! Wciąż ostra.',
+  'label.wall': 'ściana',
+  'label.fence': 'płot',
+  'word.or': ' albo ',
   'log.gathered': '{who} zebrał {n} {unit}: {name}.',
   'say.gathered': '+{n} {unit}',
   'dev.addItem': 'Dodaj przedmiot (Z)',
@@ -339,15 +366,18 @@ LK.LANGS.pl = {
   'menuP.tab.drink': 'Napoje ({n})',
   'menuP.tab.dish': 'Dania ({n})',
   'menuP.tab.tent': 'Apartamenty ({n})',
-  'apt.price': 'Czynsz za namiot:',
   'apt.perDay': 'M / dzień',
-  'apt.priceTip': 'Normalna cena to około {fair} M za dzień',
+  'apt.priceTip': 'Normalna cena za ten namiot to około {fair} M za dzień',
   'apt.summary': 'Namioty: {n} · wynajęte: {rented} · zarobione na wynajmie: {income} M. Goście wchodzący do baru mogą wynająć wolny namiot na kilka dni; płacą co rano.',
-  'apt.none': 'Nie masz jeszcze namiotów na wynajem. Handlarz zawsze ma jeden (około {price} M) – postaw go na zewnątrz budynku w trybie budowy.',
+  'apt.none': 'Nie masz jeszcze namiotów do wynajęcia. Handlarz zawsze ma namiot na wynajem (około {price} M); łatany namiot też można wynająć – postaw je na zewnątrz budynku w trybie budowy.',
   'apt.col.tent': 'Namiot',
   'apt.col.status': 'Stan wynajmu',
   'apt.col.state': 'Stan',
   'apt.col.income': 'Zarobione',
+  'apt.col.price': 'Cena',
+  'apt.priceHelp': 'Ustaw cenę każdego namiotu poniżej. Im lepszy namiot (namiot na wynajem jest lepszy od łatanego) i jego stan, tym chętniej gość go wynajmie; umowa zachowuje cenę z początku wynajmu.',
+  'apt.appeal': 'atrakcyjność {n} %',
+  'apt.dealPrice': 'płaci {price} M/dzień',
   'apt.tentN': 'Namiot {n}',
   'apt.free': 'wolny',
   'apt.blueprint': 'jeszcze niezbudowany',
@@ -433,6 +463,7 @@ LK.LANGS.pl = {
   'staffP.wage': '{wage} M/dzień',
   'staffP.stats': 'SIŁ {str} WYT {sta} INT {int}',
   'staffP.weapon': 'broń',
+  'staffP.weaponHands': 'W rękach – możesz jej od razu użyć, bez odnoszenia do magazynu',
   'staffP.fists': 'pięści',
   'staffP.fire': 'Zwolnij',
   'staffP.looking': 'Szukają dziś pracy',
@@ -502,6 +533,15 @@ LK.LANGS.pl = {
   'shop.dmg': '+{n} obrażeń',
   'shop.space': '+{n} miejsca w magazynie',
   'shop.buy': 'Kup',
+  'shop.tab.buy': 'Kup',
+  'shop.tab.sell': 'Sprzedaj',
+  'shop.sell': 'Sprzedaj',
+  'shop.sellAll': 'Wszystko',
+  'shop.sellAllTip': 'Sprzedaj wszystko za {money} M',
+  'shop.sellHint': 'Handlarz płaci {pct} % normalnej ceny (umiejętność handlu {vendor}; najwyżej {max} %) – zawsze mniej, niż sam bierze. Najpierw idzie to, co masz w rękach (✋), potem magazyn (📦) – jego pomocnicy to przyniosą.',
+  'shop.sellNone': 'Nie masz nic do sprzedania: ręce i magazyn są puste.',
+  'shop.sellWhereTip': '✋ w rękach · 📦 w magazynie',
+  'log.sold': '{name} sprzedaje handlarzowi {n} × {item} za {money} M.',
 
   'mapP.hint': 'Obecna mapa (razem ze wszystkim, co zbudowałeś) w tym samym formacie co <code>maps/default.js</code>. ' +
     'Skopiuj ją do pliku w <code>maps/</code> (i dopisz do <code>maps/index.js</code>), otwórz w <b>editor.html</b> albo wklej tu mapę i naciśnij Importuj, żeby zacząć na niej nową grę.',
@@ -527,7 +567,15 @@ LK.LANGS.pl = {
 
   // ---------------------------------------------------------------- raporty
   'order.name': 'Zakon Świętego Płomienia',
-  'rent.line': 'Czynsz {rent} M ({tiles} pól × {perTile} M + {tents} namiotów × {perTent} M)',
+  'rent.line': 'Czynsz {rent} M ({tilesText} + {tents} namiotów × {perTent} M)',
+  'rent.tiles': '{n} pól × {per} M',
+  'rent.tiles2': '{n} pól × {per} M + {rest} pól × {per2} M',
+  'rent.discount': 'Dobra reputacja (powyżej {rep} %): {pct} % zniżki – płacisz {rent} M.',
+  'hud.rentGood': 'Reputacja powyżej {rep} % przez {need} h przed ich wizytą = {pct} % zniżki (na razie: {h} h).',
+  'hud.rentGoodOn': 'Twoja reputacja była powyżej {rep} % przez {need} h: {pct} % zniżki na ten czynsz!',
+  'log.rentDiscount': '{order} daje {pct} % zniżki za dobrą reputację (powyżej {rep} %): {rent} M zamiast {full} M.',
+  'say.orderDiscount': 'Płomień słyszał dobre rzeczy o tym domu. {pct} % zniżki – {rent} Mariuszków.',
+  'say.orderDemandDiscount': 'W imię Świętego Płomienia: czynsz! Goście cię chwalą – {pct} % zniżki: {rent} Mariuszków.',
   'rent.notEnough': 'Za mało pieniędzy! Zabrano: {paid} M',
   'rent.warning': 'OSTRZEŻENIE {w} / {max}',
   'rent.paid': 'Zapłacono.',
@@ -802,6 +850,10 @@ LK.LANGS.pl = {
   'prophet.hint33': 'Srebrny język ustala właściwą cenę każdego nowego przepisu!',
   'prophet.hint34': 'Po co nosić do magazynu? Buduj prosto z rąk!',
   'prophet.hint35': 'Wyślij człowieka po zapasy – im dłuższa droga, tym tańszy chleb!',
+  'prophet.hint36': 'Siekiera zamienia martwe drzewa i stare łodzie w drewno i złom – szukaj pniaka z wbitą siekierą!',
+  'prophet.hint37': 'Kilof albo młot: skały i ściany ruin to darmowe materiały budowlane!',
+  'prophet.hint38': 'W jaskiniach rosną świecące grzyby – zbierz je, a za trzy dni odrosną!',
+  'prophet.hint39': 'Skrzynka zostawiona przy drodze to prezent dla złodziei i szczurów – wnieś ją!',
   'prophet.weird1': 'Piasek wszystko pamięta!',
   'prophet.weird2': 'Widziałem, jak księżyc pił bimber!',
   'prophet.weird3': 'Nawróćcie się! Albo chociaż dajcie barmanowi napiwek!',
@@ -834,15 +886,17 @@ LK.LANGS.pl = {
   'help.html': '<p>Jesteś nowym właścicielem <b>La Kurwy</b>, baru przy zakurzonej drodze przez pustkowie. Utrzymaj go i nie zbankrutuj – jeśli dwa poranki z rzędu masz długi, tracisz bar. Pierwszy raz? Wybierz <b>Wprowadzenie</b> w menu głównym.</p>' +
     '<h3>Sterowanie</h3><ul>' +
     '<li><b>WASD</b> chodzenie (przytrzymaj <b>Shift</b>, żeby biec – kosztuje kondycję) · <b>Prawy przycisk</b> idź na pole · <b>Lewy przycisk</b> zaznacz postać</li><li><b>Dotyk</b> (telefony, tablety): joystick w lewym dolnym rogu – chodzenie · obok przyciski <b>E</b> / <b>F</b> / <b>Bieg</b> · zaznaczone pole to to, na które patrzy właściciel (biała ramka) · stuknięcie zaznacza · przeciągnięcie przesuwa kamerę · szczypanie przybliża · przytrzymanie – idź tam</li><li><b>Warsztat</b> (od handlarza): wytwarzaj meble i broń ze złomu, drewna, tkaniny i plastiku – każdy przedmiot wymaga planu; przerabiaj przedmioty na materiały. E przy warsztacie go otwiera.</li><li><b>Studnia</b> i <b>zbieracz wody</b> (na zewnątrz baru): same zbierają brudną wodę – studnia co jakiś czas 1 L (mieści tylko 1 L), zbieracz 1–2 L co 4 godziny (do 10 L). E obok nich zbiera wodę; konserwator robi to, gdy nie ma nic do naprawy.</li>' +
+    '<li><b>Narzędzia:</b> noś <b>siekierę</b>, <b>kilof</b> albo <b>młot</b> jako broń (Stats). Wtedy E ścina drzewa, pniaki, płoty i stare łodzie (drewno, złom) albo rozbija skały i ściany poza barem (materiały budowlane). Świecące grzyby w jaskiniach zbierzesz przez E – odrastają po 3 dniach.</li>' +
     '<li><b>E</b> akcja: przyjmij zamówienie gościa obok (albo po drugiej stronie lady) – staje się karteczką u góry po lewej; E przy ladzie miesza napoje, E przy kuchence gotuje (zamówienia zrobione przez ciebie dają premię 1–5 %, maks. 10 M); podaj; buduj / naprawiaj / sprzątaj; handluj z handlarzem; postaw orzechówkę na ołtarzyku szczura; pogadaj z prorokiem; ciągnij nieprzytomnego (E ponownie, żeby puścić); wezwij Zakon do znokautowanego złodzieja</li>' +
     '<li><b>F</b> atakuj najbliższego zadymiarza (nie przez ściany)</li>' +
+    '<li><b>Q</b> odstaw to, co niesiesz: zostaje tam skrzynka (nawet w magazynie – podnieś ją przez E, żeby trafiła na stan). Złodzieje biorą najpierw skrzynki, a szczury zjadają z nich jedzenie – nie zostawiaj ich byle gdzie.</li>' +
     '<li><b>M</b> menu i przepisy (napoje, dania, apartamenty) · <b>H</b> pracownicy · <b>I</b> magazyn · <b>B</b> tryb budowy · przycisk <b>Stats</b> (lewy dół) = twoje statystyki</li>' +
     '<li><b>Esc</b> menu gry: zapis (3 miejsca), wczytanie, opcje (język, wielkość tekstu), menu główne · <b>F1</b> ta pomoc · <b>Spacja</b> pauza · <b>1/2/3</b> prędkość · <b>C</b> wyśrodkuj kamerę · kółko = zoom · strzałki / środkowy przycisk = przesuwanie · <b>V</b> przezroczyste ściany</li></ul>' +
     '<h3>Prowadzenie baru</h3><ul>' +
     '<li>Drogą wędrują podróżni; niektórzy zaglądają. Siadają, zamawiają, czekają i płacą po obsłużeniu. Lubią określone <i>rodzaje</i> napojów i jedzenia oraz uczciwe ceny – ocena ceny w oknie menu pokazuje, ilu gości stać na daną cenę.</li>' +
     '<li>Więcej gości zagląda przy dobrej reputacji, <b>ozdobach</b> w środku (czystych i zbudowanych) i <b>większym budynku</b> – najedź na gwiazdki u góry, żeby zobaczyć szansę.</li>' +
     '<li>Goście, którzy czekają za długo, wkurzają się: wychodzą, wszczynają bójki, rzucają kuflami, kopią namioty albo… używają stołów jako toalety. Brud i zniszczenia odstraszają gości.</li>' +
-    '<li><b>Czynsz:</b> co {every} dni w południe trzech żołnierzy <b>Zakonu Świętego Płomienia</b> zbiera {perTile} M za każde pole budynku baru i {perTent} M za każdy namiot na wynajem. Nie da się ich zranić. Jeśli nie masz czym zapłacić, zabierają pieniądze i zapasy oraz dają ostrzeżenie – trzy ostrzeżenia i bar zostaje zamknięty; dwie opłacone wizyty z rzędu je kasują.</li>' +
+    '<li><b>Czynsz:</b> co {every} dni w południe trzech żołnierzy <b>Zakonu Świętego Płomienia</b> zbiera {perTile} M za każde pole budynku baru ({perTileBig} M za każde pole powyżej {bigTiles}) i {perTent} M za każdy namiot na wynajem; jeśli twoja reputacja była powyżej {rep} % przez co najmniej {need} godzin od ich ostatniej wizyty, biorą {pct} % mniej. Nie da się ich zranić. Jeśli nie masz czym zapłacić, zabierają pieniądze i zapasy oraz dają ostrzeżenie – trzy ostrzeżenia i bar zostaje zamknięty; dwie opłacone wizyty z rzędu je kasują.</li>' +
     '<li><b>Apartamenty:</b> kup namiot na wynajem u handlarza (500 M) i postaw go na zewnątrz. Goście mogą go wynająć na kilka dni (cena w oknie menu, zakładka Apartamenty) i płacą co rano. Okradziony lub zniszczony namiot zrywa umowę i kosztuje reputację.</li></ul>' +
     '<h3>Pracownicy</h3><ul>' +
     '<li>Zatrudniaj ludzi i dawaj im zadania: <b>barman</b> podchodzi do gości, przyjmuje zamówienia i miesza napoje; <b>kucharz</b> gotuje; <b>konserwator</b> buduje, naprawia, sprząta; <b>ochrona</b> przerywa bójki, wyrzuca pijanych, goni złodziei i szczury.</li>' +
@@ -938,6 +992,12 @@ LK.LANGS.pl = {
   'goods.pipe': 'Ołowiana rura',
   'goods.bat': 'Kij z gwoździami',
   'goods.machete': 'Maczeta',
+  'goods.axe': 'Siekiera',
+  'goods.pickaxe': 'Kilof',
+  'goods.sledgehammer': 'Młot dwuręczny',
+  'goodsDesc.axe': 'Ścina drzewa, pniaki, płoty i łodzie: drewno, złom',
+  'goodsDesc.pickaxe': 'Rozbija skały i ściany ruin: materiały budowlane',
+  'goodsDesc.sledgehammer': 'Szybciej rozbija skały i ściany ruin: materiały budowlane',
   'goodsDesc.materials': '1 na pole podłogi, 2 na ścianę',
   'goodsDesc.ringpoles': 'Ochrona stawia ring: zamiast bijatyk zadowolony tłum',
   'tag.counter': 'lada',
@@ -952,6 +1012,7 @@ LK.LANGS.pl = {
   'tag.music': 'muzyka',
   'tag.flat': 'płaskie',
   'tag.toilet': 'toaleta',
+  'tag.usable': 'użytkowe',
   'furn.counter': 'Lada barowa',
   'furn.stool': 'Stołek z beczki',
   'furn.chair': 'Krzesło',

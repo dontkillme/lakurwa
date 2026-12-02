@@ -50,6 +50,9 @@ LK.checkLowStock = function () {
 LK.servingsLeft = r => Math.floor(Math.min(...Object.entries(r.parts).map(([k, v]) => (LK.state.stock[k] || 0) / v)) + 1e-6);
 // guests' budget: random in [min, max]; a guest buys only if price / fair price <= budget * maxRatio (LK.chooseRecipe)
 LK.GUEST_BUDGET = { min: 0.8, max: 1.5, maxRatio: 1.4 };
+// what guests order: a drink with this chance, else a dish (a guest who already ate wants a drink). When nothing of
+// the wanted kind can be made / is affordable, they take the other kind (LK.chooseRecipe)
+LK.ORDER_MIX = { drink: 0.6 };
 // share of guests (0..1) whose budget allows this price - the same rule the guests use
 LK.priceAcceptance = r => {
   const B = LK.GUEST_BUDGET, need = r.price / LK.fairPrice(r) / B.maxRatio;   // the budget a guest needs
@@ -210,6 +213,7 @@ LK.unloadCargo = function (c) {
   if (free <= 0) {
     if (!c.fullWarned) { c.say(LK.t('say.storageFull')); LK.log(LK.t('log.storageFull', { used: LK.storageUsed(), cap: LK.storageCapacity() }), 'bad'); }
     c.fullWarned = true;
+    if (c.kind === 'employee' && LK.dropCargo) LK.dropCargo(c, 'full');   // staff leave it on the floor in a box (boxes.js)
     return;
   }
   for (const cat of ['stock', 'goods', 'furn']) {
@@ -227,6 +231,7 @@ LK.unloadCargo = function (c) {
     c.say(LK.t('say.storedPart'));
     LK.log(LK.t('log.storedPart', { name: c.name, n: moved, used: LK.storageUsed(), cap: LK.storageCapacity() }), 'warn');
     c.fullWarned = true;
+    if (c.kind === 'employee' && LK.dropCargo) LK.dropCargo(c, 'full');   // the rest: a box on the floor (picked up when there is room)
   } else {
     c.say(LK.t('say.stored'));
     LK.log(LK.t('log.stored', { name: c.name, n: moved, used: LK.storageUsed(), cap: LK.storageCapacity() }), 'good');
@@ -247,28 +252,66 @@ LK.makeMerchantStock = function (vendor) {
   const f = () => 0.9 + Math.random() * 0.35;
   const ings = Object.entries(LK.INGREDIENTS).filter(([, d]) => !d.raw && (d.vendor || 0) <= vendor);   // raw: made in the bar
   for (const [k, d] of some(ings, M.ingredients)) st.push({ cat: 'stock', key: k, name: d.name, base: d.price, f: f(), qty: LK.rint(M.qty[0], M.qty[1]) });
-  const furn = Object.entries(LK.FURNITURE).filter(([, d]) => !d.nosell && !d.tags.includes('rent') && !d.tags.includes('ratAltar') && !d.tags.includes('workbench') && (d.vendor || 0) <= vendor);
+  const furn = Object.entries(LK.FURNITURE).filter(([, d]) => !d.nosell && !(d.tags.includes('rent') && !d.tags.includes('decor')) && !d.tags.includes('ratAltar') && !d.tags.includes('workbench') && (d.vendor || 0) <= vendor);
   for (const [k, d] of some(furn, M.furniture)) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: f(), qty: LK.rint(1, 2) });
-  // rental tents: always on offer, fixed price
-  for (const [k, d] of Object.entries(LK.FURNITURE)) if (d.tags.includes('rent') && !d.nosell) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: 1, qty: 1 });
+  // rental tents: always on offer, fixed price (a patched tent - rent + decor - is ordinary furniture)
+  for (const [k, d] of Object.entries(LK.FURNITURE)) if (d.tags.includes('rent') && !d.tags.includes('decor') && !d.nosell) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: 1, qty: 1 });
   // the rat altar: sometimes, fixed price; with an altar the merchant always brings orzechówka for it
   for (const [k, d] of Object.entries(LK.FURNITURE)) if (d.tags.includes('ratAltar') && !d.nosell && Math.random() < LK.RAT.altarChance) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: 1, qty: 1 });
   if (LK.INGREDIENTS.orzechowka && LK.ownsAltar() && !st.some(s => s.key === 'orzechowka')) st.push({ cat: 'stock', key: 'orzechowka', name: LK.INGREDIENTS.orzechowka.name, base: LK.INGREDIENTS.orzechowka.price, f: f(), qty: LK.rint(3, 8) });
   if (Math.random() < M.materialsChance && LK.GOODS.materials) st.push({ cat: 'goods', key: 'materials', name: LK.GOODS.materials.name, base: LK.GOODS.materials.price, f: f(), qty: LK.rint(8, 30) });
-  // crafting (craft.js): the workbench (often), some crafting materials (always), sometimes a plan the owner doesn't have
+  // crafting (craft.js): the workbench (often), some crafting materials (always), usually 2-4 plans the owner doesn't have
   const C = LK.CRAFT;
   if (C) {
     for (const [k, d] of Object.entries(LK.FURNITURE)) if (d.tags.includes('workbench') && !d.nosell && Math.random() < C.workbenchChance) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: 1, qty: 1 });
     for (const k of some(LK.craftMats(), C.merchantMats)) st.push({ cat: 'goods', key: k, name: LK.GOODS[k].name, base: LK.GOODS[k].price, f: f(), qty: LK.rint(C.matQty[0], C.matQty[1]) });
     const left = LK.unownedPlans();
-    if (left.length && Math.random() < C.planShopChance) { const p = LK.pick(left); st.push({ cat: 'plan', key: LK.planKey(p.cat, p.key), name: p.key, base: LK.planPrice(p.cat, p.key), f: 1, qty: 1 }); }
+    if (left.length && Math.random() < C.planShopChance) {             // a few different plans the owner doesn't have
+      for (const p of shuffle(left.slice()).slice(0, LK.rint(...(C.planShopCount || [1, 1])))) st.push({ cat: 'plan', key: LK.planKey(p.cat, p.key), name: p.key, base: LK.planPrice(p.cat, p.key), f: 1, qty: 1 });
+    }
   }
-  const other = Object.entries(LK.GOODS).filter(([k, d]) => k !== 'materials' && !d.craftMat && (d.vendor || 0) <= vendor);
+  const other = Object.entries(LK.GOODS).filter(([k, d]) => k !== 'materials' && !d.craftMat && !d.tool && (d.vendor || 0) <= vendor);
   if (other.length && Math.random() < M.specialChance) {
     const [k, d] = LK.pick(other);
     st.push({ cat: 'goods', key: k, name: d.name, base: d.price, f: f(), qty: 1 });
   }
+  // harvesting tools (axe, pickaxe, sledgehammer - js/harvest.js): one of them with toolChance
+  const tools = Object.entries(LK.GOODS).filter(([, d]) => d.tool && (d.vendor || 0) <= vendor);
+  if (tools.length && Math.random() < (M.toolChance || 0)) {
+    const [k, d] = LK.pick(tools);
+    st.push({ cat: 'goods', key: k, name: d.name, base: d.price, f: f(), qty: 1 });
+  }
   return st;
+};
+// ---------- weapons: equip from the storage or from one's own hands ----------
+// A weapon c carries in his hands (picked up from the ground, bought, not yet stored) can be equipped right away.
+// { key: [inStorage, inHands] } of every weapon c could equip now (his current one not counted)
+LK.weaponChoices = function (c) {
+  const S = LK.state, out = {};
+  for (const [k, d] of Object.entries(LK.GOODS)) {
+    if (!d.weapon) continue;
+    const st = S.goods[k] || 0, h = (c.cargo && c.cargo.goods[k]) || 0;
+    if (st > 0 || h > 0) out[k] = [st, h];
+  }
+  return out;
+};
+// equip weapon `key` (null = fists). Taken from his hands first, else the storage. The old weapon goes back where
+// the new one came from (into his hands when he took it from his hands, else into the storage). false = not available
+LK.equipWeapon = function (c, key) {
+  const S = LK.state;
+  key = key || null;
+  if (key === c.weapon) return true;
+  const inHands = key && c.cargo && (c.cargo.goods[key] || 0) > 0;
+  if (key && !inHands && !((S.goods[key] || 0) > 0)) return false;
+  if (inHands) { c.cargo.goods[key]--; if (c.cargo.goods[key] <= 0) delete c.cargo.goods[key]; }
+  else if (key) S.goods[key]--;
+  if (c.weapon) {
+    if (inHands) c.cargo.goods[c.weapon] = (c.cargo.goods[c.weapon] || 0) + 1;
+    else S.goods[c.weapon] = (S.goods[c.weapon] || 0) + 1;
+  }
+  c.weapon = key;
+  if (c.cargo) c.load = LK.cargoLoad(c.cargo);
+  return true;
 };
 // ---------- auto-restock: a bartender buys what is below the desired amount (storage window) ----------
 LK.RESTOCK = { tradeTime: 3 };
@@ -329,6 +372,74 @@ LK.buy = function (item, buyer, n) {
   const from = buyer.kind === 'player' && LK.nearMerchant(buyer, 4);
   if (from) from.say(LK.t('say.merchantStorage'), 3.5);   // the owner bought something
   return true;
+};
+
+// ---------- selling to the merchant (shop window, Sell tab) ----------
+// He pays base price × sellFactor: 40 % + 0.3 % per vendor skill point, at most 60 % - always below what he asks
+// (his price is base × 0.9-1.25 × (1 - discount ≤ 30 %) ≥ 63 % of base), and never more than his own price for
+// that item with this buyer's discount minus 1 M. Sold from the seller's hands first, then from the storage (his
+// helpers fetch it). What he buys goes into his stock (buying it back costs more). Plans can't be sold.
+LK.SELL = { base: 0.4, perSkill: 0.003, max: 0.6, xp: 0.15 };
+LK.sellFactor = c => Math.min(LK.SELL.max, LK.SELL.base + ((c && c.skills && c.skills.vendor) || 0) * LK.SELL.perSkill);
+LK.basePrice = (cat, key) => ((cat === 'stock' ? LK.INGREDIENTS : cat === 'goods' ? LK.GOODS : LK.FURNITURE)[key] || {}).price || 0;
+// what merchant m pays seller c for one unit (0 = he doesn't buy it)
+LK.sellPrice = function (cat, key, c, m) {
+  const d = (cat === 'stock' ? LK.INGREDIENTS : cat === 'goods' ? LK.GOODS : LK.FURNITURE)[key];
+  if (!d || (cat === 'furn' && d.nosell)) return 0;
+  const base = LK.basePrice(cat, key);
+  let p = Math.floor(base * LK.sellFactor(c));
+  p = Math.min(p, Math.max(1, Math.round(base * 0.9 * (1 - LK.vendorDiscount(c)))) - 1);   // below his cheapest possible price
+  const it = m && m.shop && m.shop.find(q => q.cat === cat && q.key === key);
+  if (it) p = Math.min(p, LK.shopPrice(it, c) - 1);
+  return Math.max(0, p);
+};
+// what c can sell: [{ cat, key, hand, store, price }] (hands + storage, only things the merchant pays for)
+LK.sellables = function (c, m) {
+  const S = LK.state, cg = (c && c.cargo) || LK.emptyCargo(), out = [];
+  const src = { stock: S.stock, goods: S.goods, furn: S.furn };
+  for (const cat of ['stock', 'goods', 'furn']) {
+    const keys = new Set([...Object.keys(cg[cat] || {}), ...Object.keys(src[cat] || {})]);
+    for (const key of keys) {
+      const hand = Math.max(0, (cg[cat] || {})[key] || 0), store = Math.max(0, src[cat][key] || 0);
+      if (hand + store < (cat === 'stock' ? 0.05 : 1)) continue;
+      const price = LK.sellPrice(cat, key, c, m);
+      if (price > 0) out.push({ cat, key, hand, store, price });
+    }
+  }
+  return out;
+};
+// c sells n units (stock: kg / L, the last part may be a fraction) of cat/key to m. Returns the money or 0
+LK.sell = function (cat, key, c, m, n) {
+  const S = LK.state, price = LK.sellPrice(cat, key, c, m);
+  if (price <= 0) return 0;
+  const cg = c.cargo || LK.emptyCargo(), src = { stock: S.stock, goods: S.goods, furn: S.furn }[cat];
+  const hand = Math.max(0, cg[cat][key] || 0), store = Math.max(0, src[key] || 0);
+  if (cat !== 'stock') n = Math.floor(n);
+  n = Math.min(n, hand + store);
+  if (!(n > 0)) return 0;
+  const r1 = v => Math.round(v * 10) / 10;
+  const fromHand = Math.min(hand, n), fromStore = r1(n - fromHand);
+  if (fromHand > 0) {
+    cg[cat][key] = r1(hand - fromHand); if (cg[cat][key] <= 1e-6) delete cg[cat][key];
+    c.load = LK.cargoLoad(cg);
+  }
+  if (fromStore > 0) {
+    if (cat === 'furn' && LK.craftedCount && LK.craftedCount(key) >= store) S.furnCrafted[key] = Math.max(0, (S.furnCrafted[key] || 0) - fromStore);   // only crafted ones left
+    src[key] = r1(store - fromStore); if (src[key] <= 1e-6) src[key] = 0;
+  }
+  const money = Math.round(price * n);
+  S.money += money; S.today.income += money;
+  // into his stock: the same entry, or a new one at his normal price
+  if (m && m.shop) {
+    const it = m.shop.find(q => q.cat === cat && q.key === key);
+    const whole = Math.floor(n);
+    if (it) it.qty += whole;
+    else if (whole > 0) m.shop.push({ cat, key, name: key, base: LK.basePrice(cat, key), f: 1.1, qty: whole });
+  }
+  c.gainXp('vendor', LK.SELL.xp * Math.min(5, Math.ceil(n)));
+  LK.log(LK.t('log.sold', { name: c.name, n: cat === 'stock' ? LK.fmt(n) : n, item: cat === 'stock' ? LK.ingName(key) : cat === 'goods' ? LK.goodName(key) : LK.furnName(key), money }), 'good');
+  if (LK.ui && LK.ui.buildMode) LK.ui.renderBuildBar();
+  return money;
 };
 
 // ---------- employees ----------

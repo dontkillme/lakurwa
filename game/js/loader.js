@@ -22,6 +22,7 @@ LK.assetList = function () {
   for (const m of Object.values(LK.MAPS || {})) for (const v of Object.values(m.edgeOverride || {})) if (LK.WALL_PIECES[v]) sprite(v, ['E', 'S']);
   for (const p of Object.values(LK.SHEETS)) set.add(p);
   set.add(LK.ICON_SHEET);
+  for (const f of Object.values(LK.ICON_FILES || {})) set.add(f[0]);   // single-file icons (tools)
   return [...set];
 };
 

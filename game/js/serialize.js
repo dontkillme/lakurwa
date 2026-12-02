@@ -17,11 +17,12 @@ LK.ser = {
   furnitureFile(furn) {
     return '// La Kurwa - furniture & devices. Edit here or with editor.html (Furniture tab).\n' +
       '// sprite: graphics base name (see data/sprites.js), dirs: one suffix per rotation, block: blocks walking,\n' +
-      '// tags: seat|counter|table|cook|fresh|aid|light|decor|music|flat|toilet|storage, tech: skill to build/repair,\n' +
+      '// tags: seat|counter|table|cook|fresh|aid|light|decor|music|flat|toilet|storage|usable (a working device, e.g. well - no decor bonus), tech: skill to build/repair,\n' +
       '// anchor: auto|tile|bottom, scale (bottom-anchored), big (tile-anchored), dx/dy: pixel offsets, icon: item icon overlay,\n' +
       '// light: light radius in tiles, speed: cooking speed, vendor: merchant vendor skill needed, nosell: world decoration only,\n' +
-      '// placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead. tag rent: a tent guests can rent (js/tents.js). tag ratAltar: js/rats.js.\n' +
-      '// produce: makes things over time, actions: special actions (gather...) - js/produce.js. craft: own crafting recipe - js/craft.js.\n' +
+      '// placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead. tag rent: a tent guests can rent when it stands outside the bar, rentQuality: how good it is (1 = rental tent; price and appeal, js/tents.js). tag ratAltar: js/rats.js. tag dropBox: a box of dropped goods (js/boxes.js).\n' +
+      '// produce: makes things over time, actions: special actions (gather...) - js/produce.js. harvest: chopped / broken with a tool - js/harvest.js.\n' +
+      '// craft: own crafting recipe - js/craft.js.\n' +
       LK.ser.table('LK.FURNITURE', furn);
   },
   itemsFile(ing, goods) {
@@ -29,7 +30,8 @@ LK.ser = {
       '// kind: drink|food, type: what clients like (free text), alcohol: drunkenness per unit, vendor: vendor skill to unlock, icon: item icon key,\n' +
       '// raw: made in the bar (well, water gatherer…) - the merchant doesn\'t sell it, staff don\'t invent recipes with it\n' +
       LK.ser.table('LK.INGREDIENTS', ing) + '\n' +
-      '// weapon: damage bonus, desc: shop description, craftMat: a crafting material for the workbench (js/craft.js)\n' +
+      '// weapon: damage bonus, desc: shop description, craftMat: a crafting material for the workbench (js/craft.js),\n' +
+      '// tool: chop|break - harvests trees / rocks / walls when carried as the weapon (js/harvest.js), toolSpeed: how fast (1 = normal)\n' +
       LK.ser.table('LK.GOODS', goods);
   },
   mapFile(def, id) {

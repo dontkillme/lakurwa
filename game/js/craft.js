@@ -1,7 +1,7 @@
 // La Kurwa - crafting: the workbench (furniture tag 'workbench'), plans (the library S.plans), the queue, recycling.
 //   - craftable: every furniture the merchant can sell except the rat altar, plus the goods (weapons, ring poles) -
 //     not world decoration (nosell), not ingredients, not materials. Each has a plan; without its plan it can't be made.
-//   - plans: the merchant has one (not owned) with LK.CRAFT.planShopChance, price × 2-3 of the item; a guest who leaves
+//   - plans: the merchant has 2-4 (planShopCount, not owned) with LK.CRAFT.planShopChance, price × 2-3 of the item; a guest who leaves
 //     happy (mood >= giftMood) gives one (not owned) with giftChance. Plans go straight into the library.
 //   - the queue (max queueMax per workbench): 'craft' takes the materials when queued, 'recycle' takes the item out of the
 //     storage when queued; removing an entry gives them back. Maintenance staff (nothing to fix) or the owner (button in
@@ -10,7 +10,7 @@
 //   - recycling gives back 30-90 % of the item's materials: tinkering + INT, with a little luck (LK.recycleShare).
 'use strict';
 
-LK.CRAFT = { queueMax: 3, matShare: 0.35, time: [10, 1 / 20], planPrice: [2, 3], planShopChance: 0.3, giftChance: 0.05, giftMood: 70,
+LK.CRAFT = { queueMax: 3, matShare: 0.35, time: [10, 1 / 20], planPrice: [2, 3], planShopChance: 0.85, planShopCount: [2, 4], giftChance: 0.05, giftMood: 70,
   recycle: [0.3, 0.9], placeTime: 3, workbenchChance: 0.9, chunk: 4, merchantMats: [2, 4], matQty: [5, 20] };
 // what an item is made of (shares of the material value); a data entry may override it: craft: { mats: { wood: 3 }, time: 20 }
 LK.CRAFT_PROFILE = {
@@ -74,6 +74,7 @@ LK.maybeGiftPlan = function (c) {
   LK.learnPlan(p.cat, p.key);
   c.say(LK.t('say.planGift'), 3);
   LK.log(LK.t('log.planGift', { guest: c.name, name: LK.itemName(p.cat, p.key) }), 'good');
+  if (LK.ui && LK.ui.planGiftFx) LK.ui.planGiftFx(p, c);            // the "New plan!" card top left
   return p;
 };
 

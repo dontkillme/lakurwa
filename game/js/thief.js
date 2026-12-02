@@ -5,6 +5,7 @@
 // Staff who see him there raise the alarm; security staff attack him. A knocked-out thief can be handed
 // over to the Order of the Holy Flame (by the owner with E / the selection panel, or by security):
 // two brothers come, take him away, give back everything he stole and pay a 100 M reward.
+// Dropped boxes (boxes.js) come first: anywhere on the map, a few seconds, as much as he can carry.
 // Bystanders step away from a thief fight instead of joining it.
 'use strict';
 
@@ -38,11 +39,13 @@ LK.makeThief = function (c, bold) {
   c.thief = { loot: { stock: {}, goods: {}, money: 0 }, checkT: bold ? 0 : LK.THIEF.checkEvery, inBarT: 0, bold: !!bold };
   return c;
 };
-LK.lootWeight = l => Object.values(l.stock).reduce((a, v) => a + v * LK.WEIGHT.stock, 0) + Object.values(l.goods).reduce((a, v) => a + v * LK.WEIGHT.goods, 0);
-LK.lootEmpty = l => !l.money && !l.belongings && !Object.keys(l.stock).length && !Object.keys(l.goods).length;
+LK.lootWeight = l => Object.values(l.stock).reduce((a, v) => a + v * LK.WEIGHT.stock, 0) + Object.values(l.goods).reduce((a, v) => a + v * LK.WEIGHT.goods, 0) +
+  Object.values(l.furn || {}).reduce((a, v) => a + v * LK.WEIGHT.furn, 0);   // furn: from a dropped box (boxes.js)
+LK.lootEmpty = l => !l.money && !l.belongings && !Object.keys(l.stock).length && !Object.keys(l.goods).length && !Object.keys(l.furn || {}).length;
 LK.lootText = l => [].concat(
   Object.entries(l.stock).map(([k, n]) => n + '× ' + LK.ingName(k)),
   Object.entries(l.goods).map(([k, n]) => n + '× ' + LK.goodName(k)),
+  Object.entries(l.furn || {}).map(([k, n]) => n + '× ' + LK.furnName(k)),
   l.money ? [l.money + ' M'] : [], l.belongings ? [LK.t('loot.belongings', { name: l.belongings })] : []).join(', ');
 LK.isThief = c => !!(c && c.thief && c.kind === 'client');
 LK.knownThief = c => LK.isThief(c) && c.thief.discovered;
@@ -130,6 +133,7 @@ LK.returnLoot = function (c) {
   const S = LK.state, l = c.thief.loot;
   for (const [k, n] of Object.entries(l.stock)) S.stock[k] = Math.round(((S.stock[k] || 0) + n) * 10) / 10;
   for (const [k, n] of Object.entries(l.goods)) S.goods[k] = (S.goods[k] || 0) + n;
+  for (const [k, n] of Object.entries(l.furn || {})) S.furn[k] = (S.furn[k] || 0) + n;
   S.money += l.money;
   const text = LK.lootText(l);
   c.thief.loot = { stock: {}, goods: {}, money: 0 }; c.load = 0;
@@ -206,7 +210,7 @@ LK.thiefAI = function (c, dt) {
     if (!c.path.length) {
       const there = tg.obj ? LK.isBeside(c, tg.obj) : c.tx === tg.x && c.ty === tg.y;
       if (!there) { T.gaveUp = true; LK.clientLeave(c); return true; }
-      const dur = LK.rint(CFG.searchTime[0], CFG.searchTime[1]);
+      const dur = tg.box ? LK.boxStealTime(tg.obj) : LK.rint(CFG.searchTime[0], CFG.searchTime[1]);   // a dropped box: up to 6 s
       c.ai = { state: 'search', target: tg, t: 0, dur, grabT: CFG.stealEvery };
       if (tg.obj) { tg.obj.rummage = true; c.faceTo(tg.obj.x + 0.5, tg.obj.y + 0.5); }
       c.startWork(dur, '', null);
@@ -214,12 +218,14 @@ LK.thiefAI = function (c, dt) {
     return true;
   }
   if (a.state === 'search') {
+    if (a.target.box && !w.objects.includes(a.target.obj)) { endRummage(c); T.done = true; LK.thiefExit(c); return true; }   // the box was taken away under his nose
     a.t += dt; a.grabT -= dt;
     if (!c.work) c.startWork(Math.max(1, a.dur - a.t), '', null);
-    if (a.grabT <= 0) { a.grabT = CFG.stealEvery; if (!a.target.tent && !grab(c)) a.t = a.dur; }   // a tent: the tenant's things, taken at the end
+    if (a.grabT <= 0) { a.grabT = CFG.stealEvery; if (!a.target.tent && !a.target.box && !grab(c)) a.t = a.dur; }   // a tent: the tenant's things / a box: all of it, taken at the end
     if (a.t >= a.dur || LK.lootWeight(T.loot) >= CFG.maxLoad - 0.5) {
       endRummage(c);
       T.done = true;
+      if (a.target.box) LK.thiefTakeBox(c, a.target.obj);   // a dropped box: as much as he can carry
       if (a.target.tent) {            // the tenant's belongings are gone: he breaks the deal
         const o = a.target.obj, who = o.rent && o.rent.tenant;
         T.loot.belongings = who ? who.name : '?';
@@ -237,7 +243,7 @@ LK.thiefAI = function (c, dt) {
   T.checkT -= dt;
   if (T.checkT > 0 || T.inBarT < (T.bold ? LK.THIEF.boldWait : CFG.minWait)) return false;
   T.checkT = CFG.checkEvery;
-  const tg = (LK.thiefTentTarget && LK.thiefTentTarget(c)) || LK.thiefTarget(c);   // a rented tent (tents.js) or the storage
+  const tg = (LK.thiefBoxTarget && LK.thiefBoxTarget(c)) || (LK.thiefTentTarget && LK.thiefTentTarget(c)) || LK.thiefTarget(c);   // a dropped box first (boxes.js), a rented tent (tents.js) or the storage
   if (!tg) { T.gaveUp = true; return false; }
   const staff = staffActive();
   const security = staff.filter(o => o.kind === 'employee' && o.task === 'security').length;
@@ -248,7 +254,7 @@ LK.thiefAI = function (c, dt) {
   if (c.order) { const o = c.order; c.order = null; LK.failOrder(o); }
   LK.releaseSeat(c);
   // through a storage window from outside (unbarred ones preferred), or through the bar
-  const wins = tg.tent ? [] : LK.storageWindows().filter(v => c.findPathOk(v.out)).sort((p, q) => p.dur - q.dur || LK.dist(p.out[0], p.out[1], c.x, c.y) - LK.dist(q.out[0], q.out[1], c.x, c.y));
+  const wins = tg.tent || tg.box ? [] : LK.storageWindows().filter(v => c.findPathOk(v.out)).sort((p, q) => p.dur - q.dur || LK.dist(p.out[0], p.out[1], c.x, c.y) - LK.dist(q.out[0], q.out[1], c.x, c.y));
   if (wins.length && Math.random() < CFG.windowChance && c.goTo(wins[0].out[0], wins[0].out[1])) {
     T.window = wins[0];
     c.ai = { state: 'toWindowIn', win: wins[0], target: tg };

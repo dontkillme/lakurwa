@@ -114,13 +114,15 @@ LK.LANGS.en = {
   'touch.attackTip': 'Attack',
   'touch.run': 'Run',
   'touch.runTip': 'Run on / off (costs stamina)',
+  'touch.drop': 'Drop',
+  'touch.dropTip': 'Put down what you carry (a box)',
   'hud.clock': 'Day {day} {time}',
   'hud.repTitle': 'Reputation. Chance that a traveller stops: {total} % = reputation {rep} % + decor {decor} % ({n} items inside, clean and built) + size {size} % ({tiles} tiles of the bar)',
   'hud.guests': '{guests} guests, {orders} orders',
   'hud.rentNow': 'collecting now: {rent} M',
   'hud.rentDay': 'day {day}: {rent} M',
   'hud.rentWarn': ' · ⚠ {w}/{max}',
-  'hud.rentTitle': 'Rent for the {order} ({orderPl}): {perTile} M × {tiles} tiles of the bar + {perTent} M × {tents} rental tents, every {every} days at noon. ' +
+  'hud.rentTitle': 'Rent for the {order} ({orderPl}): {tilesText} of the bar + {perTent} M × {tents} rental tents, every {every} days at noon. ' +
     'Not enough money = they take money + supplies and give a warning; {max} warnings close the bar; {clear} paid visits in a row clear them.',
   'dev.badgeTip': 'Developer mode (F2 toggles)',
   'dev.cup': 'Cup (T)',
@@ -246,6 +248,8 @@ LK.LANGS.en = {
   'log.noMats': 'Not enough materials for {name}.',
   'log.planBought': 'New plan in the library: {name}.',
   'log.planOwned': 'You already have the plan for {name}.',
+  'fx.planNew': 'New plan!',
+  'fx.planFrom': 'from {guest}',
   'log.planGift': '{guest} liked it here and left you a plan: {name}!',
   'say.planGift': 'Here, a plan – I won\'t need it anymore.',
   'say.benchBusy': 'Someone is already working there.',
@@ -255,6 +259,29 @@ LK.LANGS.en = {
   'furn.watergather': 'Water gatherer',
   'ing.dirtyWater': 'Dirty water',
   'act.gather': 'Gather {n} {unit} of {name}',
+  'act.pickBox': 'Pick up the box ({n} items)',
+  'log.dropped': '{name} put down a box: {items}.',
+  'log.droppedFull': '{name}: the storage is full – left {items} in a box on the floor.',
+  'say.droppedFull': 'No room! I\'ll leave it here.',
+  'log.boxPicked': '{name} picked up a box: {items}.',
+  'log.ratBox': 'A rat is chewing on a box someone left lying around!',
+  'say.dropped': 'Phew. Down it goes.',
+  'say.nothingToDrop': 'I carry nothing.',
+  'say.noRoomDrop': 'No room to put it down here.',
+  'say.boxPicked': 'Got the box.',
+  'furn.dropBox': 'Dropped box',
+  'act.chop': 'Chop down: {name}',
+  'act.break': 'Break: {name}',
+  'act.pullAxe': 'Pull the axe out',
+  'act.chopWall': 'Chopping the fence',
+  'act.breakWall': 'Breaking the wall',
+  'log.harvested': '{who} got {what} from {name}.',
+  'say.needTool': 'I need: {tool}.',
+  'say.harvestNothing': 'Nothing useful in it…',
+  'say.pulledAxe': 'An axe! Still sharp.',
+  'label.wall': 'a wall',
+  'label.fence': 'a fence',
+  'word.or': ' or ',
   'log.gathered': '{who} gathered {n} {unit} of {name}.',
   'say.gathered': '+{n} {unit}',
   'dev.addItem': 'Add item (Z)',
@@ -349,15 +376,18 @@ LK.LANGS.en = {
   'menuP.tab.drink': 'Drinks ({n})',
   'menuP.tab.dish': 'Dishes ({n})',
   'menuP.tab.tent': 'Apartments ({n})',
-  'apt.price': 'Rent for a tent:',
   'apt.perDay': 'M / day',
-  'apt.priceTip': 'A normal price is about {fair} M per day',
+  'apt.priceTip': 'A normal price for this tent is about {fair} M per day',
   'apt.summary': 'Tents: {n} · rented: {rented} · rent earned so far: {income} M. Guests coming into the bar may rent a free tent for a few days; they pay every morning.',
-  'apt.none': 'No rental tents yet. The merchant always has one (about {price} M) – place it outside the building in build mode.',
+  'apt.none': 'No tents to rent yet. The merchant always has a rental tent (about {price} M); a patched tent can be rented too – place them outside the building in build mode.',
   'apt.col.tent': 'Tent',
   'apt.col.status': 'Status',
   'apt.col.state': 'Condition',
   'apt.col.income': 'Earned',
+  'apt.col.price': 'Price',
+  'apt.priceHelp': 'Set the price of each tent below. The better the tent (a rental tent beats a patched one) and its condition, the likelier a guest rents it; a deal keeps the price it started with.',
+  'apt.appeal': 'appeal {n} %',
+  'apt.dealPrice': 'pays {price} M/day',
   'apt.tentN': 'Tent {n}',
   'apt.free': 'free',
   'apt.blueprint': 'not built yet',
@@ -443,6 +473,7 @@ LK.LANGS.en = {
   'staffP.wage': '{wage} M/day',
   'staffP.stats': 'STR {str} STA {sta} INT {int}',
   'staffP.weapon': 'weapon',
+  'staffP.weaponHands': 'In your hands – equip it right away, no need to store it first',
   'staffP.fists': 'fists',
   'staffP.fire': 'Fire',
   'staffP.looking': 'Looking for work today',
@@ -512,6 +543,15 @@ LK.LANGS.en = {
   'shop.dmg': '+{n} dmg',
   'shop.space': '+{n} storage space',
   'shop.buy': 'Buy',
+  'shop.tab.buy': 'Buy',
+  'shop.tab.sell': 'Sell',
+  'shop.sell': 'Sell',
+  'shop.sellAll': 'All',
+  'shop.sellAllTip': 'Sell all for {money} M',
+  'shop.sellHint': 'The merchant pays {pct} % of the normal price (vendor skill {vendor}; at most {max} %) – always less than he asks. Things in your hands (✋) go first, then the storage (📦) – his helpers fetch them.',
+  'shop.sellNone': 'Nothing to sell: your hands and the storage are empty.',
+  'shop.sellWhereTip': '✋ in your hands · 📦 in the storage',
+  'log.sold': '{name} sold {n} × {item} to the merchant for {money} M.',
 
   'mapP.hint': 'The current map (including everything you built) in the same format as <code>maps/default.js</code>. ' +
     'Copy it into a file in <code>maps/</code> (and list it in <code>maps/index.js</code>), open it in <b>editor.html</b>, or paste a map here and press Import to start a new game on it.',
@@ -537,7 +577,15 @@ LK.LANGS.en = {
 
   // ---------------------------------------------------------------- reports
   'order.name': 'Order of the Holy Flame',
-  'rent.line': 'Rent {rent} M ({tiles} tiles × {perTile} M + {tents} tents × {perTent} M)',
+  'rent.line': 'Rent {rent} M ({tilesText} + {tents} tents × {perTent} M)',
+  'rent.tiles': '{n} tiles × {per} M',
+  'rent.tiles2': '{n} tiles × {per} M + {rest} tiles × {per2} M',
+  'rent.discount': 'Good reputation (above {rep} %): {pct} % off – you pay {rent} M.',
+  'hud.rentGood': 'Reputation above {rep} % for {need} h before their visit = {pct} % off (so far: {h} h).',
+  'hud.rentGoodOn': 'Your reputation stayed above {rep} % for {need} h: {pct} % off this rent!',
+  'log.rentDiscount': 'The {order} grants {pct} % off for your good reputation (above {rep} %): {rent} M instead of {full} M.',
+  'say.orderDiscount': 'The Flame has heard good things about this house. {pct} % off – {rent} Mariuszki.',
+  'say.orderDemandDiscount': 'In the name of the Holy Flame: the rent! Your guests praise you – {pct} % off: {rent} Mariuszki.',
   'rent.notEnough': 'Not enough money! Taken: {paid} M',
   'rent.warning': 'WARNING {w} / {max}',
   'rent.paid': 'Paid.',
@@ -812,6 +860,10 @@ LK.LANGS.en = {
   'prophet.hint33': 'A silver tongue sets the right price on every new recipe!',
   'prophet.hint34': 'Why carry it to the storage first? Build straight from your hands!',
   'prophet.hint35': 'Send a man for supplies – the longer the road, the cheaper the bread!',
+  'prophet.hint36': 'An axe turns dead trees and old boats into wood and scrap – mind the stump with the axe in it!',
+  'prophet.hint37': 'Pickaxe or sledgehammer: rocks and ruined walls become building materials for free!',
+  'prophet.hint38': 'Glowing mushrooms grow in the caves – pick them, and in three days they are back!',
+  'prophet.hint39': 'A box left on the road is a gift to thieves and rats – carry it in!',
   'prophet.weird1': 'The sand remembers everything!',
   'prophet.weird2': 'I saw the moon drink moonshine!',
   'prophet.weird3': 'Repent! Or at least tip your bartender!',
@@ -844,15 +896,17 @@ LK.LANGS.en = {
   'help.html': '<p>You are the new owner of <b>La Kurwa</b>, a bar on a dusty wasteland road. Keep it running and don\'t go broke – if you are in debt two mornings in a row, the bar is lost. New here? Try <b>Introduction</b> in the main menu.</p>' +
     '<h3>Controls</h3><ul>' +
     '<li><b>WASD</b> walk (hold <b>Shift</b> to run, costs stamina) · <b>Right-click</b> walk to a tile · <b>Left-click</b> select a character</li><li><b>Touch</b> (phones, tablets): joystick bottom left walks · <b>E</b> / <b>F</b> / <b>Run</b> buttons next to it · the selected field is the one your owner faces (white frame) · tap selects · drag moves the camera · pinch zooms · long press walks there</li><li><b>Workbench</b> (from the merchant): craft furniture and weapons from metal scrap, wood, textile and plastic – each needs its plan; recycle items for materials. E at the bench opens it.</li><li><b>Well</b> and <b>water gatherer</b> (outside the bar): they collect dirty water by themselves – the well 1 L now and then (it holds only 1 L), the gatherer 1–2 L every 4 hours (up to 10 L). E next to them gathers it; maintenance staff do it when nothing needs fixing.</li>' +
+    '<li><b>Tools:</b> carry an <b>axe</b>, <b>pickaxe</b> or <b>sledgehammer</b> as your weapon (Stats). Then E chops trees, stumps, fences and old boats (wood, metal scrap) or breaks rocks and walls outside the bar (building materials). Glowing mushrooms in the caves can be picked with E – they grow back in 3 days.</li>' +
     '<li><b>E</b> interact: take the order of a guest next to you (or across the counter) – it becomes a ticket at the top left; E at the counter mixes drinks, E at a stove cooks dishes (orders you make yourself earn a 1–5 % bonus, max 10 M); deliver; build / repair / clean; trade with the merchant; put orzechówka on the rat altar; talk to the prophet; drag an unconscious person (E again to drop); call the Order for a knocked-out thief</li>' +
     '<li><b>F</b> attack the nearest troublemaker (not through walls)</li>' +
+    '<li><b>Q</b> put down what you carry: a box stays there (even in the storage room – pick it up with E to store it). Thieves go for boxes first and rats chew the food in them, so don\'t leave them lying around.</li>' +
     '<li><b>M</b> menu & recipes (drinks, dishes, apartments) · <b>H</b> staff & hiring · <b>I</b> storage · <b>B</b> build mode · <b>Stats</b> button (bottom left) = your own stats</li>' +
     '<li><b>Esc</b> game menu: save (3 slots), load, options (language, text size), main menu · <b>F1</b> this help · <b>Space</b> pause · <b>1/2/3</b> speed · <b>C</b> center camera · wheel = zoom · arrow keys / middle-drag = pan · <b>V</b> see-through walls</li></ul>' +
     '<h3>Running the bar</h3><ul>' +
     '<li>Travellers pass on the road; some stop by. They sit, order, wait and pay when served. They like certain drink / food <i>types</i> and fair prices – the price check in the menu window shows how many guests can afford a price.</li>' +
     '<li>More guests stop by with a good reputation, <b>decor</b> inside (clean and built) and a <b>bigger building</b> – hover the stars at the top to see the chance.</li>' +
     '<li>Guests who wait too long get angry: they leave, start fights, throw cups, kick tents or… use your tables as a toilet. Dirty and broken things scare guests away.</li>' +
-    '<li><b>Rent:</b> every {every} days at noon three soldiers of the <b>Order of the Holy Flame</b> (Zakon Świętego Płomienia) collect {perTile} M per tile of your bar building and {perTent} M per rental tent. They can\'t be hurt. If you can\'t pay they take money and supplies and give a warning – three warnings and the bar is closed; two paid visits in a row clear them.</li>' +
+    '<li><b>Rent:</b> every {every} days at noon three soldiers of the <b>Order of the Holy Flame</b> (Zakon Świętego Płomienia) collect {perTile} M per tile of your bar building ({perTileBig} M for every tile above {bigTiles}) and {perTent} M per rental tent; if your reputation stayed above {rep} % for at least {need} hours since their last visit, they take {pct} % less. They can\'t be hurt. If you can\'t pay they take money and supplies and give a warning – three warnings and the bar is closed; two paid visits in a row clear them.</li>' +
     '<li><b>Apartments:</b> buy a rental tent from the merchant (500 M) and put it outside. Guests may rent it for a few days (price in the menu window, Apartments tab) and pay every morning. A robbed or destroyed tent ends the deal and costs reputation.</li></ul>' +
     '<h3>Staff</h3><ul>' +
     '<li>Hire staff and give them tasks: <b>bartender</b> walks to the guests, takes orders and mixes drinks; <b>cook</b> cooks; <b>maintenance</b> builds, repairs, cleans; <b>security</b> stops fights, throws out drunks, chases thieves and rats.</li>' +
@@ -954,6 +1008,12 @@ LK.LANGS.en = {
   'goods.pipe': 'Lead pipe',
   'goods.bat': 'Spiked bat',
   'goods.machete': 'Machete',
+  'goods.axe': 'Axe',
+  'goods.pickaxe': 'Pickaxe',
+  'goods.sledgehammer': 'Sledgehammer',
+  'goodsDesc.axe': 'Chops trees, stumps, fences and boats: wood, scrap',
+  'goodsDesc.pickaxe': 'Breaks rocks and ruined walls: building materials',
+  'goodsDesc.sledgehammer': 'Breaks rocks and ruined walls faster: building materials',
   'goodsDesc.materials': '1 per floor tile, 2 per wall',
   'goodsDesc.ringpoles': 'Security builds a fight ring: no brawls, happy crowd',
   // furniture tags (shown in the shop)
@@ -969,6 +1029,7 @@ LK.LANGS.en = {
   'tag.music': 'music',
   'tag.flat': 'flat',
   'tag.toilet': 'toilet',
+  'tag.usable': 'usable',
   // furniture (data/furniture.js); new furniture without a line here shows its name from the data file
   'furn.counter': 'Bar counter',
   'furn.stool': 'Barrel stool',

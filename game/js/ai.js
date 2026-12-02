@@ -734,17 +734,17 @@ LK.clientLeave = function (c) {
 };
 LK.chooseRecipe = function (c) {
   const S = LK.state;
-  const wantFood = !c.ateFood && Math.random() < 0.45;
-  let best = null, bs = -1e9;
+  const want = c.ateFood || Math.random() < LK.ORDER_MIX.drink ? 'drink' : 'dish';
+  const best = { drink: null, dish: null }, bs = { drink: -1e9, dish: -1e9 };
   for (const r of S.recipes) {
     if (!r.enabled || !LK.canMake(r)) continue;
     const ratio = r.price / LK.fairPrice(r);
     if (ratio > c.budget * LK.GUEST_BUDGET.maxRatio) continue;     // too expensive for this guest
-    let s = LK.prefScore(c.prefs, r) * 2 + (c.budget - ratio) + Math.random() * 0.6;
-    if ((r.kind === 'dish') === wantFood) s += 0.8;
-    if (s > bs) { bs = s; best = r; }
+    const k = r.kind === 'dish' ? 'dish' : 'drink';
+    const s = LK.prefScore(c.prefs, r) * 2 + (c.budget - ratio) + Math.random() * 0.6;
+    if (s > bs[k]) { bs[k] = s; best[k] = r; }
   }
-  return best;
+  return best[want] || best[want === 'drink' ? 'dish' : 'drink'];   // nothing of that kind: the other one
 };
 LK.getAngry = function (c) {
   const S = LK.state, w = S.world;

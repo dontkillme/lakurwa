@@ -1,7 +1,7 @@
 // La Kurwa - the rat, and the rat altar.
 // A rat (kind 'rat', drawn in code: LK.drawRat) wanders the map. Near the storage room it sneaks in and
 // nibbles food (ingredients of kind 'food'), then runs off the map with it. Hit it (owner F, security) and it
-// drops what it took (back into the storage) and runs away: the first few tiles at a normal pace (so the one who
+// drops what it took (back into the storage) and runs away (it also chews on dropped boxes with food - boxes.js): the first few tiles at a normal pace (so the one who
 // hit it can catch up), then very, very fast. Hit it a second time and it dies: a dead rat (decal 'deadRat') that
 // the owner (E) or maintenance staff pick up as rat meat and carry into the storage.
 // The rat altar (furniture tag 'ratAltar', merchant sometimes, 900 M) can stand anywhere, but guests who see it
@@ -164,6 +164,26 @@ LK.ratAI = function (r, dt) {
     }
     return;
   }
+  // ---- chewing on a dropped box (boxes.js): a little food (or textile) is destroyed every few seconds
+  if (a.state === 'boxNibble') {
+    const o = a.box, B = LK.BOX;
+    if (guard || !o || !w.objects.includes(o) || !LK.boxEdible(o).length) { r.work = null; r.ai = { state: 'wander', t: 1 }; return; }
+    if (r.path.length) return;
+    if (!a.started) {
+      if (rcheb(r.tx, r.ty, o.x, o.y) > 1) { r.ai = { state: 'wander', t: 1 }; return; }
+      a.started = true; a.t = 0; a.biteT = B.ratBiteEvery; r.faceTo(o.x + 0.5, o.y + 0.5);
+      if (!o.ratWarned) { o.ratWarned = true; LK.log(LK.t('log.ratBox'), 'warn'); }
+    }
+    a.t += dt; a.biteT -= dt;
+    if (!r.work) r.startWork(99, '', null, 'idle');           // the chewing look
+    if (a.biteT <= 0) {
+      a.biteT = B.ratBiteEvery;
+      const bit = LK.ratBiteBox(o);
+      if (bit && bit.n > 0) LK.fx.push({ type: 'hit', x: o.x + 0.5, y: o.y + 0.5, t: 0.6, text: '-' + LK.fmt(bit.n) + ' ' + (bit.cat === 'stock' ? LK.ingName(bit.k) : LK.goodName(bit.k)) });
+    }
+    if (a.t >= a.dur) { r.work = null; r.ai = { state: 'wander', t: 2 }; }
+    return;
+  }
   // ---- gnawing the (empty) altar
   if (a.state === 'gnaw') {
     const o = a.altar;
@@ -186,6 +206,13 @@ LK.ratAI = function (r, dt) {
   r.speedMul = R.wanderSpeed;
   const store = w.roomTiles('S'), hasFood = Object.entries(S.stock).some(([k, n]) => n >= 1 && LK.INGREDIENTS[k] && LK.INGREDIENTS[k].kind === 'food');
   const near = store.length && store.some(([x, y]) => LK.dist(x, y, r.tx, r.ty) < R.smellRange);
+  // a dropped box with food in it (boxes.js): easier than the storage
+  const box = !guard && LK.ratBoxTarget && LK.ratBoxTarget(r);
+  if (box && Math.random() < LK.BOX.ratChance && (r.goAdjacent(box.x, box.y) || r.goTo(box.x, box.y))) {
+    r.speedMul = R.sneakSpeed;
+    r.ai = { state: 'boxNibble', box, dur: LK.rint(LK.BOX.ratStay[0], LK.BOX.ratStay[1]) };
+    return;
+  }
   if (!guard && near && hasFood && Math.random() < 0.6) {
     const free = store.filter(([x, y]) => w.walkable(x, y));
     const t = free.length && LK.pick(free);

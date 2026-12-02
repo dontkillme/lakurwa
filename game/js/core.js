@@ -167,7 +167,18 @@ LK.drawPortrait = function (cv, c) {
 LK.ICON_ALIAS = { aid: 'i102', beer: 'i008', money: 'i158', wine: 'i127', bowl: 'i128', mug: 'i134' };
 LK.iconRect = key => LK.ICON_ATLAS && LK.ICON_ATLAS[LK.ICON_ALIAS[key] || key];
 LK.ICON_SHEET = 'items/genericItems_spritesheet_colored.png';
+// icons that are single image files (not on the sheet): key -> [path under gfx/, width, height]
+LK.ICON_FILES = { axe: ['items/icon_axe.png', 112, 127], sledgehammer: ['items/icon_sledgehammer.png', 122, 169] };
+LK.iconKnown = key => !!(LK.ICON_FILES[key] || LK.iconRect(key));
 LK.drawIcon = function (ctx, key, sx, sy, size) {
+  const f = LK.ICON_FILES[key];
+  if (f) {
+    const fi = LK.img(f[0]);
+    if (!fi || !fi.complete || !fi.naturalWidth) return;
+    const fs = size / Math.max(f[1], f[2]);
+    ctx.drawImage(fi, sx - f[1] * fs / 2, sy - f[2] * fs, f[1] * fs, f[2] * fs);
+    return;
+  }
   const im = LK.img(LK.ICON_SHEET);
   const r = LK.iconRect(key);
   if (!im || !r) return;
@@ -194,6 +205,11 @@ LK.furnThumb = function (cv, key) {
   if (im.complete) draw(); else im.addEventListener('load', draw, { once: true });
 };
 LK.iconHTML = function (key, size) {
+  const f = LK.ICON_FILES[key];
+  if (f) {
+    const fs = (size || 20) / Math.max(f[1], f[2]);
+    return '<span class="icon" style="width:' + Math.round(f[1] * fs) + 'px;height:' + Math.round(f[2] * fs) + 'px;background:url(' + LK.GFX + f[0] + ') center / contain no-repeat"></span>';
+  }
   const r = LK.iconRect(key);
   if (!r) return '';
   size = size || 20;

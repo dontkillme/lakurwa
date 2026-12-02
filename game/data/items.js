@@ -24,7 +24,8 @@ LK.INGREDIENTS = {
   spices: { name: "Salt & spices", kind: "food", type: "spice", price: 6, unit: "pack", icon: "i128" }
 };
 
-// weapon: damage bonus, desc: shop description, craftMat: a crafting material for the workbench (js/craft.js)
+// weapon: damage bonus, desc: shop description, craftMat: a crafting material for the workbench (js/craft.js),
+// tool: chop|break - harvests trees / rocks / walls when carried as the weapon (js/harvest.js), toolSpeed: how fast (1 = normal)
 LK.GOODS = {
   materials: { name: "Building materials", price: 8, desc: "1 per floor tile, 2 per wall", icon: "i089" },
   ringpoles: { name: "Ring poles", price: 150, desc: "Security builds a fight ring: no brawls, happy crowd", vendor: 5, icon: "i119" },
@@ -33,6 +34,9 @@ LK.GOODS = {
   textile: { name: "Textile", price: 15, desc: "Crafting material (workbench)", craftMat: true, icon: "i092" },
   plastic: { name: "Plastic", price: 15, desc: "Crafting material (workbench)", craftMat: true, icon: "i146" },
   pipe: { name: "Lead pipe", price: 25, weapon: 3, icon: "i016" },
-  bat: { name: "Spiked bat", price: 60, weapon: 5, icon: "i021" },
-  machete: { name: "Machete", price: 110, weapon: 8, vendor: 20, icon: "i148" }
+  bat: { name: "Spiked bat", price: 60, weapon: 5, icon: "i140" },
+  machete: { name: "Machete", price: 110, weapon: 8, vendor: 20, icon: "i148" },
+  axe: { name: "Axe", price: 70, weapon: 4, tool: "chop", desc: "Chops trees, stumps, fences and boats: wood, scrap", icon: "axe" },
+  pickaxe: { name: "Pickaxe", price: 80, weapon: 4, tool: "break", desc: "Breaks rocks and ruined walls: building materials", icon: "i021" },
+  sledgehammer: { name: "Sledgehammer", price: 140, weapon: 7, tool: "break", toolSpeed: 1.4, vendor: 10, desc: "Breaks rocks and ruined walls faster: building materials", icon: "sledgehammer" }
 };

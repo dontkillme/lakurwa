@@ -37,6 +37,7 @@ LK.touch = {
     if (LK.splashOpen || LK.intro || !S || S.over) return;
     if (k === 'e') LK.interact(S.player);
     else if (k === 'f') LK.playerAttack(S.player);
+    else if (k === 'q') LK.dropCargo(S.player);
     else if (k === 'run') LK.input.runToggle = !LK.input.runToggle;
     else if (k === 'r' && LK.ui.buildMode) LK.ui.build.rot = (LK.ui.build.rot + 1) % 4;
     else if (k === 'v') LK.ui.cutaway = !LK.ui.cutaway;
@@ -46,13 +47,15 @@ LK.touch = {
   // every frame (main loop): button states, touched only on change
   frame() {
     if (!this.btn) return;
-    const st = (LK.input.runToggle ? 'R' : '') + (LK.ui && LK.ui.buildMode ? 'B' : '') + (LK.ui && LK.ui.cutaway ? 'V' : '') + (LK.ui && LK.ui.panel ? 'P' : '');
+    const carry = !!(LK.state && LK.state.player && LK.state.player.load > 0);
+    const st = (carry ? 'Q' : '') + (LK.input.runToggle ? 'R' : '') + (LK.ui && LK.ui.buildMode ? 'B' : '') + (LK.ui && LK.ui.cutaway ? 'V' : '') + (LK.ui && LK.ui.panel ? 'P' : '');
     if (st === this.st) return;
     this.st = st;
     const panel = !!(LK.ui && LK.ui.panel);
     if (document.body) document.body.classList.toggle('panel-open', panel);   // windows cover the controls (style.css)
     if (panel) this.release();
     if (this.btn.run) this.btn.run.classList.toggle('on', LK.input.runToggle);
+    if (this.btn.q) this.btn.q.classList.toggle('hidden', !carry);   // Drop: only while carrying something
     if (this.btn.r) this.btn.r.classList.toggle('hidden', !(LK.ui && LK.ui.buildMode));
     if (this.btn.v) this.btn.v.classList.toggle('on', !!(LK.ui && LK.ui.cutaway));
   },

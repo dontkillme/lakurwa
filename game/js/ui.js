@@ -88,11 +88,12 @@ LK.ui = {
     const inBar = S.chars.filter(c => c.kind === 'client' && S.world.isBar(c.tx, c.ty)).length;
     $('hGuests').textContent = T('hud.guests', { guests: inBar, orders: S.orders.length });
     const O = LK.orderState();
-    $('hRent').textContent = T(O.squad ? 'hud.rentNow' : 'hud.rentDay', { day: O.nextDay, rent: LK.rentDue() }) +
+    $('hRent').textContent = T(O.squad ? 'hud.rentNow' : 'hud.rentDay', { day: O.nextDay, rent: O.squad && O.squad.rent != null ? O.squad.rent : LK.rentDue() }) +
       (O.warnings ? T('hud.rentWarn', { w: O.warnings, max: LK.RENT.maxWarnings }) : '');
     $('hRent').parentNode.className = 'stat' + (O.warnings ? ' warnstat' : '');
-    $('hRent').parentNode.title = T('hud.rentTitle', { order: T('order.name'), orderPl: LK.ORDER_NAME_PL, perTile: LK.RENT.perTile, tiles: LK.barSize(), perTent: LK.RENT.perTent, tents: LK.rentTentCount(),
-      every: LK.RENT.everyDays, max: LK.RENT.maxWarnings, clear: LK.RENT.clearAfter });
+    $('hRent').parentNode.title = T('hud.rentTitle', { order: T('order.name'), orderPl: LK.ORDER_NAME_PL, tilesText: LK.rentTilesText(), perTent: LK.RENT.perTent, tents: LK.rentTentCount(),
+      every: LK.RENT.everyDays, max: LK.RENT.maxWarnings, clear: LK.RENT.clearAfter }) + ' ' +
+      T(LK.rentDiscount() ? 'hud.rentGoodOn' : 'hud.rentGood', { rep: LK.RENT.goodRep, h: Math.floor(O.goodRepH || 0), need: LK.RENT.goodHours, pct: Math.round(LK.RENT.goodDiscount * 100) });
     // player status
     const ps = [S.player, S.player2].filter(Boolean);
     const pst = ps.map(p => '<div class="pst"><div class="psth"><b style="color:' + (p.p2 ? '#f6a' : '#6cf') + '">' + esc(p.name) + '</b>' +
@@ -118,7 +119,8 @@ LK.ui = {
     el.style.top = (top + 4) + 'px';
     $('panel').style.top = (top + 2) + 'px';                  // the top bar wraps with bigger text: windows start below it
     const bb = $('buildBar'); bb.style.top = (top + 2) + 'px'; bb.style.maxHeight = 'calc(100vh - ' + Math.round(top + 160) + 'px)';   // never over the top bar's buttons (phones)
-    $('panel').style.maxHeight = 'calc(100vh - ' + Math.round(top + (LK.intro ? 230 : 120)) + 'px)';   // the introduction's caption needs room
+    // the introduction's caption needs room; with touch controls a window hides them, so it may use the screen down to the bottom
+    $('panel').style.maxHeight = 'calc(100vh - ' + Math.round(top + (LK.intro ? 230 : LK.touchMode ? 14 : 120)) + 'px - env(safe-area-inset-bottom, 0px))';
     const status = o => {
       const who = o.worker ? ' – ' + o.worker.name.split(' ')[0] : '';
       const key = { bar: 'tray.bar', kitchen: 'tray.kitchen', 'cooking-wait': 'tray.cookingWait', cooking: 'tray.cooking', prep: 'tray.prep', carry: 'tray.carry' }[o.state];
@@ -161,6 +163,28 @@ LK.ui = {
     clearTimeout(a.timer);
     a.timer = setTimeout(() => this.dismissAlert(a), this.ALERT_TIME);
     return a;
+  },
+  // a guest left a plan (craft.js LK.maybeGiftPlan): a parchment card under the top bar (top of #alerts) slides in,
+  // unrolls, shines and sparkles, then fades away after PLAN_FX_TIME ms (click = gone at once)
+  PLAN_FX_TIME: 7000,
+  planGiftFx(p, guest) {
+    const box = $('alerts');
+    if (!box || !box.appendChild || typeof document === 'undefined' || !document.createElement) return null;
+    const el = document.createElement('div');
+    el.className = 'planGift';
+    const icon = p.cat === 'furn' ? '<canvas class="pgPic" width="46" height="40"></canvas>'
+      : '<span class="pgPic">' + (LK.GOODS[p.key] && LK.GOODS[p.key].icon ? LK.iconHTML(LK.GOODS[p.key].icon, 34) : '📜') + '</span>';
+    el.innerHTML = '<div class="pgPaper"><div class="pgIcon">' + icon + '</div><div class="pgText"><b>' + esc(T('fx.planNew')) + '</b>' +
+      '<span class="pgName">' + esc(LK.itemName(p.cat, p.key)) + '</span><small>' + esc(T('fx.planFrom', { guest: guest ? guest.name : '?' })) + '</small></div>' +
+      '<i class="pgShine"></i></div>' + '<i class="pgSpark"></i>'.repeat(8);
+    el.querySelectorAll('.pgSpark').forEach((sp, i) => { sp.style.left = (8 + i * 12) + '%'; sp.style.animationDelay = (0.55 + (i % 4) * 0.18 + (i > 3 ? 0.4 : 0)) + 's'; });
+    if (p.cat === 'furn') LK.furnThumb(el.querySelector('canvas.pgPic'), p.key);
+    box.insertBefore ? box.insertBefore(el, box.firstChild) : box.appendChild(el);
+    const gone = () => { if (el.remove) el.remove(); };
+    const out = () => { el.classList.add('out'); setTimeout(gone, 600); };
+    el.onclick = out;
+    setTimeout(out, this.PLAN_FX_TIME);
+    return el;
   },
   dismissAlert(a) {
     clearTimeout(a.timer);
@@ -242,34 +266,40 @@ LK.ui = {
     if (!list.length) box.innerHTML = '<p class="dim">' + esc(T('menuP.none')) + '</p>';
     list.forEach(r => box.appendChild(this.recipeCard(r)));
   },
-  // Apartments: the rent price (with the same price check as recipes) and a table of the rental tents
+  // Apartments: a table of the rental tents (rental tents and patched tents outside), each with its own price per
+  // day (the same price check as recipes, against that tent's fair price) and how appealing it is to guests
   apartmentsTab(box) {
-    const S = LK.state, price = LK.tentPrice(), lvl = LK.tentLevel(price), buy = Math.round(LK.tentAcceptance(price) * 100);
+    const S = LK.state;
     const tents = LK.rentTents(false), rented = tents.filter(o => o.rent).length;
-    let h = '<div class="card aptPrice"><div class="ch"><b>' + esc(T('apt.price')) + '</b> <input type="number" id="tentPrice" min="1" value="' + price + '"> ' + esc(T('apt.perDay')) +
-      ' <span class="pcheck ' + lvl + '" title="' + esc(T('apt.priceTip', { fair: LK.TENT.fair })) + '">' + esc(T('menuP.lvl.' + lvl, { buy })) + '</span>' +
-      ' <button id="tentPriceReset">' + esc(T('opt.default')) + ' (' + LK.TENT.defaultPrice + ' M)</button></div>' +
-      '<small>' + esc(T('apt.summary', { n: tents.length, rented, income: tents.reduce((a, o) => a + (o.rentIncome || 0), 0) })) + '</small></div>';
+    let h = '<div class="card aptPrice"><small>' + esc(T('apt.summary', { n: tents.length, rented, income: tents.reduce((a, o) => a + (o.rentIncome || 0), 0) })) +
+      ' ' + esc(T('apt.priceHelp')) + '</small></div>';
     if (!tents.length) h += '<p class="dim">' + esc(T('apt.none', { price: (LK.FURNITURE.rentTent || {}).price || 500 })) + '</p>';
     else {
-      h += '<table class="stab"><thead><tr><th></th><th>' + esc(T('apt.col.tent')) + '</th><th>' + esc(T('apt.col.status')) + '</th><th class="am">' + esc(T('apt.col.state')) +
-        '</th><th class="am">' + esc(T('apt.col.income')) + '</th></tr></thead><tbody>';
+      h += '<table class="stab apt"><thead><tr><th class="ic"></th><th>' + esc(T('apt.col.tent')) + '</th><th>' + esc(T('apt.col.price')) + '</th><th>' + esc(T('apt.col.status')) +
+        '</th><th class="am aptWide">' + esc(T('apt.col.state')) + '</th><th class="am aptWide">' + esc(T('apt.col.income')) + '</th></tr></thead><tbody>';
       tents.forEach((o, i) => {
-        const r = o.rent, c = r && r.tenant;
+        const r = o.rent, c = r && r.tenant, price = LK.tentPrice(o), lvl = LK.tentLevel(o), buy = Math.round(LK.tentAcceptance(o) * 100);
         let st;
         if (!o.built) st = T('apt.blueprint');
-        else if (c) st = T('apt.rented', { name: c.name, day: r.until, left: r.until - S.day + 1 }) + ' · ' + T(c.inTent ? 'apt.inside' : 'apt.away');
+        else if (c) st = T('apt.rented', { name: c.name, day: r.until, left: r.until - S.day + 1 }) + ' · ' + T(c.inTent ? 'apt.inside' : 'apt.away') +
+          (r.price != null && r.price !== price ? ' · ' + T('apt.dealPrice', { price: r.price }) : '');
         else st = o.hp < LK.TENT.minHp ? T('apt.tooBroken') : T('apt.free');
         h += '<tr' + (c ? '' : ' class="dimrow"') + '><td class="ic"><canvas class="fth" width="34" height="30" data-fthumb="' + o.type + '"></canvas></td>' +
-          '<td class="nm">' + esc(T('apt.tentN', { n: i + 1 })) + ' <small>(' + o.x + ', ' + o.y + ')</small></td><td>' + esc(st) + '</td>' +
-          '<td class="am' + (o.hp < 50 ? ' bad' : '') + '">' + Math.round(o.hp) + ' %' + (o.dirty ? ' 💩' : '') + '</td><td class="am">' + (o.rentIncome || 0) + ' M</td></tr>';
+          '<td class="nm">' + esc(T('apt.tentN', { n: i + 1 })) + ' <small>' + esc(LK.furnName(o.type)) + ' (' + o.x + ', ' + o.y + ') · ' +
+          esc(T('apt.appeal', { n: Math.round(LK.tentAppeal(o) * 100) })) + '</small>' +
+          '<small class="aptMini">' + esc(T('apt.col.state')) + ': ' + Math.round(o.hp) + ' %' + (o.dirty ? ' 💩' : '') + ' · ' + esc(T('apt.col.income')) + ': ' + (o.rentIncome || 0) + ' M</small></td>' +
+          '<td><span class="sw"><input type="number" class="tentPrice" data-i="' + i + '" min="1" value="' + price + '"> ' + esc(T('apt.perDay')) +
+          ' <button class="tentPriceReset" data-i="' + i + '" title="' + esc(T('opt.default')) + ' (' + LK.tentDefaultPrice(o) + ' M)">↺</button></span><br>' +
+          '<span class="pcheck ' + lvl + '" title="' + esc(T('apt.priceTip', { fair: LK.tentFair(o) })) + '">' + esc(T('menuP.lvl.' + lvl, { buy })) + '</span></td>' +
+          '<td>' + esc(st) + '</td>' +
+          '<td class="am aptWide' + (o.hp < 50 ? ' bad' : '') + '">' + Math.round(o.hp) + ' %' + (o.dirty ? ' 💩' : '') + '</td><td class="am aptWide">' + (o.rentIncome || 0) + ' M</td></tr>';
       });
       h += '</tbody></table>';
     }
     box.innerHTML = h;
     box.querySelectorAll('canvas[data-fthumb]').forEach(cv => LK.furnThumb(cv, cv.dataset.fthumb));
-    box.querySelector('#tentPrice').onchange = e => { S.tentPrice = Math.max(1, Math.round(+e.target.value || 1)); this.renderPanel(); };
-    box.querySelector('#tentPriceReset').onclick = () => { S.tentPrice = LK.TENT.defaultPrice; this.renderPanel(); };
+    box.querySelectorAll('input.tentPrice').forEach(inp => inp.onchange = e => { const o = tents[+e.target.dataset.i]; if (o) o.rentPrice = Math.max(1, Math.round(+e.target.value || 1)); this.renderPanel(); });
+    box.querySelectorAll('button.tentPriceReset').forEach(bt => bt.onclick = e => { const o = tents[+e.currentTarget.dataset.i]; if (o) o.rentPrice = LK.tentDefaultPrice(o); this.renderPanel(); });
   },
   recipeCard(r) {
     const S = LK.state, d = document.createElement('div');
@@ -342,14 +372,22 @@ LK.ui = {
   },
   // one person: portrait with HP / STR / STA / INT below it, then name, task, wage, weapon and the skills (2 columns);
   // act = the button in the top-right corner (Fire / Hire)
+  // weapon select options: the current one, the storage's and those in his own hands (✋ - picked up / bought, not stored yet)
+  weaponOptions(c, weapons) {
+    const av = LK.weaponChoices(c);
+    return weapons.filter(k => av[k] || c.weapon === k).map(k => {
+      const hands = c.weapon !== k && av[k] && av[k][1] > 0;
+      return '<option value="' + k + '"' + (c.weapon === k ? ' selected' : '') + (hands ? ' title="' + esc(T('staffP.weaponHands')) + '"' : '') + '>' +
+        esc(LK.goodName(k)) + (hands ? ' ✋' : '') + '</option>';
+    }).join('');
+  },
   personCard(c, o) {
     const S = LK.state, weapons = Object.keys(LK.GOODS).filter(k => LK.GOODS[k].weapon);
     const head = o.applicant
       ? T('staffP.wants', { name: '<b>' + esc(c.name) + '</b>', task: '<b>' + esc(this.taskName(c.task)) + '</b>' }) + ' · ' + this.wageHTML(c)
       : '<b>' + esc(c.name) + '</b>' + (c.kind === 'player' ? ' <span class="tag">' + esc(T('staffP.owner')) + '</span>'
         : ' <select data-task="' + c.id + '">' + LK.TASKS.map(t => '<option value="' + t + '"' + (t === c.task ? ' selected' : '') + '>' + esc(this.taskName(t)) + '</option>').join('') + '</select> ' + this.postButtons(c) + this.restockBox(c) + '· ' + this.wageHTML(c)) +
-        ' · ' + esc(T('staffP.weapon')) + ' <select data-weapon="' + c.id + '"><option value="">' + esc(T('staffP.fists')) + '</option>' + weapons.filter(k => (S.goods[k] || 0) > 0 || c.weapon === k)
-          .map(k => '<option value="' + k + '"' + (c.weapon === k ? ' selected' : '') + '>' + esc(LK.goodName(k)) + '</option>').join('') + '</select>';
+        ' · ' + esc(T('staffP.weapon')) + ' <select data-weapon="' + c.id + '"><option value="">' + esc(T('staffP.fists')) + '</option>' + this.weaponOptions(c, weapons) + '</select>';
     return '<div class="card emp"' + (o.applicant ? '' : ' data-cid="' + c.id + '"') + '>' +
       '<div class="por"><canvas class="portrait" width="72" height="96" data-por="' + (o.applicant ? 'a' + o.index : c.id) + '"></canvas>' +
       '<div class="pstats"><div>' + esc(T('status.hp')) + ' <b class="hpv">' + Math.round(Math.max(0, c.hp)) + '/' + c.maxHp + '</b></div>' +
@@ -441,9 +479,7 @@ LK.ui = {
     el.querySelectorAll('[data-weapon]').forEach(s => s.onchange = () => {
       const S = LK.state, c = S.chars.find(q => q.id == s.dataset.weapon);
       if (!c) return;
-      if (c.weapon) S.goods[c.weapon] = (S.goods[c.weapon] || 0) + 1;
-      c.weapon = s.value || null;
-      if (c.weapon) S.goods[c.weapon]--;
+      LK.equipWeapon(c, s.value || null);                    // from his hands first (picked up / bought), else the storage
       this.renderPanel();
     });
   },
@@ -613,7 +649,7 @@ LK.ui = {
     m = m || LK.nearMerchant(buyer);
     if (!m) return;
     if (!m.shop) m.shop = LK.makeMerchantStock(buyer.skills.vendor);
-    this.shopBuyer = buyer; this.shopMerchant = m;
+    this.shopBuyer = buyer; this.shopMerchant = m; this.shopTab = 'buy';
     this.panel = null; this.toggle('shop');
   },
   closeShop(m) { if (this.panel === 'shop' && (!m || this.shopMerchant === m)) this.close(); },   // m: only his shop
@@ -626,6 +662,9 @@ LK.ui = {
       money: '<b>' + Math.round(S.money) + ' M</b>', load: Math.round(b.load), cap: b.carryCap,
       free: '<b class="' + (LK.storageFree() <= 0 ? 'bad' : '') + '">' + LK.storageFree() + '</b>' }) +
       (carrying ? ' ' + esc(T('shop.carrying', { n: carrying })) : '') + '</p>';
+    const tab = this.shopTab === 'sell' ? 'sell' : 'buy';
+    h += '<div class="tabs">' + ['buy', 'sell'].map(k => '<button data-shtab="' + k + '"' + (tab === k ? ' class="on"' : '') + '>' + esc(T('shop.tab.' + k)) + '</button>').join('') + '</div>';
+    if (tab === 'sell') { el.innerHTML = h + this.sellHTML(b, m); this.shopBind(el, b, m); return; }
     for (const cat of ['stock', 'furn', 'goods', 'plan']) {
       if (cat === 'plan' && !m.shop.some(it => it.cat === 'plan')) continue;
       h += '<h3>' + esc(T('shop.cat.' + cat)) + '</h3><table class="shop">';
@@ -649,7 +688,39 @@ LK.ui = {
       h += '</table>';
     }
     el.innerHTML = h;
+    this.shopBind(el, b, m);
+  },
+  shopBind(el, b, m) {
     el.querySelectorAll('[data-buy]').forEach(btn => btn.onclick = () => { LK.buy(m.shop[+btn.dataset.buy], b, +btn.dataset.n); this.renderPanel(); });
+    el.querySelectorAll('[data-shtab]').forEach(btn => btn.onclick = () => { this.shopTab = btn.dataset.shtab; this.renderPanel(); });
+    el.querySelectorAll('[data-sell]').forEach(btn => btn.onclick = () => {
+      const [cat, key] = btn.dataset.sell.split(':'), e = LK.sellables(b, m).find(q => q.cat === cat && q.key === key);
+      if (e) LK.sell(cat, key, b, m, btn.dataset.n === 'all' ? e.hand + e.store : +btn.dataset.n);
+      this.renderPanel();
+    });
+  },
+  // Sell tab: what the seller carries and what is in the storage, with the merchant's price (less than he asks)
+  sellHTML(b, m) {
+    const list = LK.sellables(b, m);
+    let h = '<p class="hint">' + esc(T('shop.sellHint', { pct: Math.round(LK.sellFactor(b) * 100), vendor: Math.floor(b.skills.vendor), max: Math.round(LK.SELL.max * 100) })) + '</p>';
+    if (!list.length) return h + '<p class="dim">' + esc(T('shop.sellNone')) + '</p>';
+    for (const cat of ['stock', 'furn', 'goods']) {
+      const rows = list.filter(e => e.cat === cat);
+      if (!rows.length) continue;
+      h += '<h3>' + esc(T('shop.cat.' + cat)) + '</h3><table class="shop sell">';
+      for (const e of rows) {
+        const name = cat === 'stock' ? LK.ingName(e.key) : cat === 'goods' ? LK.goodName(e.key) : LK.furnName(e.key);
+        const ic = cat === 'stock' ? LK.INGREDIENTS[e.key].icon : cat === 'goods' ? LK.GOODS[e.key].icon : LK.FURNITURE[e.key].icon;
+        const have = e.hand + e.store, f = v => cat === 'stock' ? LK.fmt(v) : v;
+        const where = [e.hand > 0 ? '✋' + f(e.hand) : '', e.store > 0 ? '📦' + f(e.store) : ''].filter(Boolean).join(' ');
+        const id = cat + ':' + e.key;
+        h += '<tr><td>' + (ic ? LK.iconHTML(ic, 18) + ' ' : '') + esc(name) + ' <small title="' + esc(T('shop.sellWhereTip')) + '">' + where + '</small></td><td>' + e.price + ' M</td><td>×' + f(have) + '</td>' +
+          '<td><button data-sell="' + id + '" data-n="1"' + (have >= 1 || cat === 'stock' ? '' : ' disabled') + '>' + esc(T('shop.sell')) + '</button>' +
+          (have > 1 ? ' <button data-sell="' + id + '" data-n="all" title="' + esc(T('shop.sellAllTip', { money: Math.round(e.price * (cat === 'stock' ? have : Math.floor(have))) })) + '">' + esc(T('shop.sellAll')) + '</button>' : '') + '</td></tr>';
+      }
+      h += '</table>';
+    }
+    return h;
   },
 
   // ---------------- WORKBENCH (E at a workbench; craft.js) ----------------
@@ -844,7 +915,7 @@ LK.ui = {
   // ---------------- HELP / ABOUT ----------------
   helpPanel(el) { el.innerHTML = this.helpHTML(); },
   // shared by the in-game help panel (F1) and the main menu
-  helpHTML() { return T('help.html', { every: LK.RENT.everyDays, perTile: LK.RENT.perTile, perTent: LK.RENT.perTent }); },
+  helpHTML() { const R = LK.RENT; return T('help.html', { every: R.everyDays, perTile: R.perTile, perTent: R.perTent, bigTiles: R.bigTiles, perTileBig: R.perTileBig, rep: R.goodRep, need: R.goodHours, pct: Math.round(R.goodDiscount * 100) }); },
   aboutHTML() { return T('about.html') + '<p class="ver">' + esc(T('about.version', { v: LK.VERSION })) + '</p>'; },
 
   // ---------------- MAP EXPORT / IMPORT ----------------
@@ -872,9 +943,14 @@ LK.ui = {
     this.itemMenu = { p, o };
     el.innerHTML = '<b>' + esc(LK.furnName(o.type)) + '</b>' +
       acts.map((a, i) => '<button data-act="' + a + '"><kbd>' + (i + 1) + '</kbd> ' + esc(LK.actionLabel ? LK.actionLabel(o, a) : T('item.' + a)) + '</button>').join('');
-    el.style.left = Math.min(m[0] + 12, LK.view.w - 220) + 'px';
-    el.style.top = Math.min(m[1] + 12, LK.view.h - 40 - 34 * acts.length) + 'px';
     el.classList.remove('hidden');
+    // keep it on the screen and, with touch controls, above the joystick / buttons (measured after filling it)
+    if (LK.touch && LK.touch.frame) LK.touch.frame();          // a window was just closed: show the touch controls again before measuring
+    let bottom = LK.view.h - 8;
+    if (LK.touchMode) for (const c of document.querySelectorAll('#joy, #tKeys')) { const r = c.getBoundingClientRect(); if (r.height) bottom = Math.min(bottom, r.top - 8); }
+    const w = el.offsetWidth || 220, h = el.offsetHeight || 40 + 34 * acts.length;
+    el.style.left = Math.max(4, Math.min(m[0] + 12, LK.view.w - w - 4)) + 'px';
+    el.style.top = Math.max(4, Math.min(m[1] + 12, bottom - h)) + 'px';
     el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => this.pickItemAction(b.dataset.act));
     this.itemMenuActs = acts;
   },
@@ -1009,7 +1085,8 @@ LK.ui = {
   // ---------------- dialogs ----------------
   rentReport(r) {
     const el = $('toast');
-    el.innerHTML = '<b>🔥 ' + esc(T('order.name')) + '</b><br>' + esc(T('rent.line', { rent: r.rent, tiles: LK.barSize(), perTile: LK.RENT.perTile, tents: LK.rentTentCount(), perTent: LK.RENT.perTent })) + '<br>' +
+    el.innerHTML = '<b>🔥 ' + esc(T('order.name')) + '</b><br>' + esc(T('rent.line', { rent: r.full != null ? r.full : r.rent, tilesText: LK.rentTilesText(), tents: LK.rentTentCount(), perTent: LK.RENT.perTent })) + '<br>' +
+      (r.discount ? '<span class="good">' + esc(T('rent.discount', { pct: Math.round(r.discount * 100), rent: r.rent, rep: LK.RENT.goodRep })) + '</span><br>' : '') +
       (r.warning ? '<span class="bad">' + esc(T('rent.notEnough', { paid: r.paid })) + (r.seized.length ? ', ' + esc(r.seized.join(', ')) : '') + '<br>' +
         esc(T('rent.warning', { w: r.warnings, max: LK.RENT.maxWarnings })) + '</span>'
         : esc(T('rent.paid')) + (r.cleared ? ' <span class="good">' + esc(T('rent.cleared')) + '</span>' : ''));

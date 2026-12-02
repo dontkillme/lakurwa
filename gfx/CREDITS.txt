@@ -93,3 +93,8 @@ KENNEY
 gfx/tiles/kenney/Isometric (furniture: kitchen cabinets, sink, floor lamp, tables, beds, sofa, armchairs,
 bookcases, potted plants, TV, washing machine, toilet, bathtub, trash can, rugs)
 Artist: Kenney, www.kenney.nl (CC0 / public domain - credit not required, given with thanks)
+
+LA KURWA OWN ICONS
+
+gfx/items/icon_axe.png, gfx/items/icon_sledgehammer.png (tool icons, drawn in the style of the Kenney item sheet)
+Made for La Kurwa, CC0 / public domain

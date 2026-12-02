@@ -193,6 +193,7 @@ LK.Render = {
       if (!LK.FURNITURE[o.type]) continue;
       if (o.x < x0 - 1 || o.x > x1 + 1 || o.y < y0 - 1 || o.y > y1 + 1) continue;
       const def = LK.FURNITURE[o.type];
+      if (def.produce && def.produce.hideEmpty && o.built && o.prodNext != null && !(o.prod >= 1)) continue;   // picked mushrooms: nothing to see until they grow back (the editor never hides them)
       list.push({ d: def.tags.includes('flat') ? o.x + o.y - 0.4 : o.x + o.y + 0.98, px: o.x + 0.5, py: o.y + 0.5, f: () => {
         const [sx, sy] = LK.toScreen(o.x + 0.5, o.y + 0.5);
         if (!o.built) ctx.globalAlpha = 0.35;
@@ -203,6 +204,7 @@ LK.Render = {
         if (!o.built) this.label(ctx, sx, sy - 40 * z, LK.t('label.blueprint'), '#9cf');
         else if (o.hp < 100) this.bar(ctx, sx, sy - 50 * z, o.hp / 100, '#e84');
         if (o.dirty) this.label(ctx, sx, sy - 55 * z, LK.t('label.dirty'), '#dd4');
+        if (o.box && LK.boxCount) this.label(ctx, sx, sy - 28 * z, '📦 ' + Math.ceil(LK.boxCount(o)), '#fc8', 11);   // a dropped box (boxes.js): how many items
         if (def.produce && o.built && o.prod >= 1) this.label(ctx, sx, sy - 70 * z, (def.produce.icon || '') + ' ' + Math.floor(o.prod) + ' ' + LK.prodUnit(def.produce), '#9df', 12);   // ready to gather (produce.js)
       } });
       // extra sprite parts, each sorted by the tile it stands on

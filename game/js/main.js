@@ -94,8 +94,10 @@ LK.interact = function (p) {
     const acts = LK.itemActions(item);
     if (acts.length === 1) { LK.doItemAction(p, item, acts[0]); return; }
     if (acts.length > 1) { LK.ui.openItemMenu(p, item, acts); return; }
-    if (LK.idleObjSay(p, item)) return;                       // a well with nothing in it: say so (never pick it up)
+    if (LK.idleObjSay(p, item, true)) return;                 // a well with nothing in it / a tree without an axe: say so (never pick it up)
   }
+  // a tool in hand (axe, pickaxe, sledgehammer): the wall outside the bar next to us, towards the selected field (harvest.js)
+  if (LK.tryHarvestWall && LK.tryHarvestWall(p)) return;
   // the rat altar: put a bottle of orzechówka on it
   if (LK.stockAltar(p)) return;
   // a special action on something right next to us (gather water…) - without pointing at it
@@ -256,6 +258,7 @@ LK.input = {
       if (LK.ui.itemMenu && /^[1-9]$/.test(k) && LK.ui.itemMenuActs[+k - 1]) { LK.ui.pickItemAction(LK.ui.itemMenuActs[+k - 1]); return; }   // item menu: number keys
       if (k === 'e') LK.interact(S.player);
       else if (k === 'f') LK.playerAttack(S.player);
+      else if (k === 'q') LK.dropCargo(S.player);             // put down what he carries: a box (boxes.js)
       else if (k === 'u' && S.player2) LK.interact(S.player2);
       else if (k === 'o' && S.player2) LK.playerAttack(S.player2);
       else if (k === 'm') LK.ui.toggle('menu');
@@ -581,9 +584,10 @@ LK.boot = function () {
     for (let i = 0; i < 300 && !(S.projectiles[0] && S.projectiles[0].t > S.projectiles[0].dur * 0.35); i++) LK.step(1 / 60);
     LK.ui.setSpeed(0);
   }
-  if (/ordershot/.test(location.hash)) {   // dev/screenshots: the Order arrives (day 3 noon), frozen at the demand
+  if (/ordershot/.test(location.hash)) {   // dev/screenshots: the Order arrives (day 3 noon), frozen at the demand (+after: paid, +broke, +goodrep: discount)
     const S = LK.state;
     if (/broke/.test(location.hash)) S.money = 50;
+    if (/goodrep/.test(location.hash)) { S.rep = 90; LK.orderState().goodRepH = 30; }   // +goodrep: the 20 % discount
     S.day = 3; S.time = 2 * 1440 + 11.95 * 60;
     for (let i = 0; i < 60 * 120; i++) { LK.step(1 / 60); const sq = LK.orderState().squad; if (sq && sq.state === (/after/.test(location.hash) ? 'leave' : 'demand')) break; }
     const lead = LK.orderState().squad && LK.orderState().squad.members[0];
@@ -660,14 +664,22 @@ LK.boot = function () {
     LK.ui.selected = r;
     LK.cam.z = 1.6; LK.centerOn(p.x, p.y); LK.follow = false; LK.ui.setSpeed(0);
   }
-  if (/tentshot/.test(location.hash)) {   // dev/screenshots: two rental tents outside, one rented
+  if (/planshot/.test(location.hash)) {   // dev/screenshots: a happy guest leaves two plans (a furniture and a tool plan) - the cards top left stay
+    LK.ui.PLAN_FX_TIME = 1e9;
+    const c = LK.makeClient(); c.mood = 100; c.kind = 'gone';
+    const old = LK.CRAFT.giftChance; LK.CRAFT.giftChance = 1;
+    const pick = LK.pick, want = [['furn', 'watergather'], ['goods', 'axe']];
+    for (const [cat, key] of want) { LK.pick = list => list.find(q => q.cat === cat && q.key === key) || pick(list); LK.maybeGiftPlan(c); }
+    LK.pick = pick; LK.CRAFT.giftChance = old;
+  }
+  if (/tentshot/.test(location.hash)) {   // dev/screenshots: a rental tent (rented) and a patched tent (70 %) outside
     const S = LK.state, w = S.world, ent = w.entrances()[0];
     const spots = [];
     for (let r = 2; r < 9 && spots.length < 2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const x = ent.outside[0] + dx, y = ent.outside[1] + dy;
       if (spots.length < 2 && w.room(x, y) === '.' && w.walkable(x, y) && !w.objAt(x, y) && !w.route.includes(y) && !spots.some(s => Math.abs(s[0] - x) + Math.abs(s[1] - y) < 3)) spots.push([x, y]);
     }
-    const tents = spots.map(([x, y]) => w.addObject('rentTent', x, y, 0, true));
+    const tents = spots.map(([x, y], i) => w.addObject(i ? 'tent2' : 'rentTent', x, y, 0, true));
     const c = LK.makeClient(); c.x = ent.inside[0] + 0.5; c.y = ent.inside[1] + 0.5; c.path = []; c.budget = 1.5; c.ai = { state: 'seek' };
     const old = LK.TENT.rentChance; LK.TENT.rentChance = 1; LK.maybeRentTent(c); LK.TENT.rentChance = old;
     if (tents[1]) tents[1].hp = 70;
@@ -713,6 +725,28 @@ LK.boot = function () {
     well.prod = 1; gw.prod = 6; well.prodNext = gw.prodNext = S.time + 999;
     S.player.x = spot[0] + 1.5; S.player.y = spot[1] + 1.5; S.player.path = [];
     LK.cam.z = 1.3; LK.centerOn(spot[0] + 1, spot[1]); LK.follow = false; LK.ui.setSpeed(0);
+  }
+  if (/boxshot/.test(location.hash)) {   // dev/screenshots: the owner put a box down outside near the entrance, a rat chews on it (+carry: he still carries it, touch Drop button)
+    const S = LK.state, w = S.world, ent = w.entrances()[0], p = S.player;
+    const x = ent.outside[0] + 2, y = ent.outside[1];
+    p.x = x + 0.5; p.y = y + 0.5; p.path = [];
+    p.cargo = LK.emptyCargo(); p.cargo.stock.potatoes = 6; p.cargo.goods.wood = 2; p.cargo.furn.lamp = 1; p.load = LK.cargoLoad(p.cargo);
+    if (!/carry/.test(location.hash)) {
+      const o = LK.dropCargo(p);
+      p.x = x - 0.5; p.y = y + 1.5;
+      const r = LK.spawnRat(); r.x = o.x + 1.5; r.y = o.y + 0.5; r.path = []; r.ai = { state: 'boxNibble', box: o, dur: 999, started: true, t: 0, biteT: 3 }; r.startWork(99, '', null, 'idle'); r.faceTo(o.x + 0.5, o.y + 0.5);
+    }
+    LK.cam.z = 1.5; LK.centerOn(x, y); LK.follow = false; LK.ui.setSpeed(0);
+  }
+  if (/toolshot/.test(location.hash)) {   // dev/screenshots: the three tools in the storage, the owner with the axe at the mushroom patches (first one picked: hidden) (+stats: his card open)
+    const S = LK.state, w = S.world;
+    S.goods.pickaxe = 1; S.goods.sledgehammer = 1; S.goods.wood = 3; S.player.weapon = 'axe';
+    LK.produceUpdate();
+    const ms = w.objects.filter(o => o.type === 'caveMushroom');
+    const c = ms.length ? ms[0] : { x: S.player.tx, y: S.player.ty };
+    if (ms[1]) { ms[1].prod = 0; ms[1].prodNext = S.time + 999; }
+    S.player.x = c.x + 1.5; S.player.y = c.y + 0.5; S.player.path = [];
+    LK.cam.z = 1.4; LK.centerOn(c.x + 1, c.y); LK.follow = false; LK.ui.setSpeed(0);
   }
   if (/wbshot/.test(location.hash)) {   // dev/screenshots (not 'bench…': that hash runs the render benchmark): a workbench in the storage, the owner beside it, plans + materials, a queue, its window open (+recycle: that tab)
     const S = LK.state, w = S.world;
@@ -769,7 +803,7 @@ LK.boot = function () {
   const pm = /panel=(\w+)/.exec(location.hash);
   const fsm = /fs=([\d.]+)/.exec(location.hash);   // dev/screenshots: text size
   if (fsm) LK.setFontScale(+fsm[1]);
-  if (pm) { if (pm[1] === 'build') LK.ui.toggleBuild(); else if (pm[1] === 'shop') { if (LK.merchantList().length) LK.ui.openShop(LK.state.player, LK.merchantList()[0]); } else LK.ui.toggle(pm[1]); }
+  if (pm) { if (pm[1] === 'build') LK.ui.toggleBuild(); else if (pm[1] === 'shop') { if (LK.merchantList().length) { LK.ui.openShop(LK.state.player, LK.merchantList()[0]); if (/shoptab=sell/.test(location.hash)) { LK.ui.shopTab = 'sell'; LK.ui.renderPanel(); } } } else LK.ui.toggle(pm[1]); }
   if (/gopts/.test(location.hash) && LK.ui.panel === 'game') { LK.ui.gameView = 'options'; LK.ui.renderPanel(); }   // dev/screenshots: Options page
   requestAnimationFrame(LK.loop);
 };

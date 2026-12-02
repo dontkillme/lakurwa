@@ -1,7 +1,9 @@
 // La Kurwa - rental tents ("apartments").
-// The owner buys a Rental tent from the merchant (always offered, 500 M) and places it outside. A guest who
-// comes into the bar may rent a free tent for a few days at the price set in the menu window (Apartments tab,
-// LK.state.tentPrice, 120 M/day by default; paid on check-in and every morning). A tenant lives like a guest
+// The owner buys a Rental tent from the merchant (always offered, 500 M) and places it outside; a Patched tent
+// (tag rent too) standing outside can be rented as well. Each tent has its own price per day (menu window,
+// Apartments tab: o.rentPrice; default LK.TENT.defaultPrice × its rentQuality). A guest who comes into the bar may
+// rent a free tent for a few days - the better the tent (rentQuality) and its condition, the likelier (LK.tentAppeal).
+// The price is fixed for the deal (rent.price): paid on check-in and every morning. A tenant lives like a guest
 // in the bar and from time to time goes to his tent (he is inside = not drawn), at night longer.
 // Thieves may rob a rented tent while the tenant is away: the tenant breaks the deal, leaves, reputation drops.
 // Angry guests may piss on a tent (easter egg) or kick it; maintenance repairs it. A destroyed tent ends the deal.
@@ -16,33 +18,54 @@ LK.TENT = {
   stay: [25, 60],        // seconds inside the tent (longer at night)
   nightStay: [90, 160],
   minHp: 40,             // nobody rents a tent in worse shape
+  dirtyAppeal: 0.7,      // a dirty (pissed on) tent is less appealing
   robRep: 8,             // reputation lost when a tenant is robbed
   robChance: 0.5,        // a thief picks a rented, empty tent instead of the storage this often
   pissDmg: 12, wreckDmg: 25
 };
 
 const tcheb2 = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
-LK.isRentTent = o => !!(o && LK.FURNITURE[o.type] && LK.FURNITURE[o.type].tags.includes('rent'));
-LK.rentTents = (onlyBuilt) => LK.state.world.objsWithTag('rent', !!onlyBuilt);   // cached per tag (world.js)
-LK.tentPrice = () => LK.state.tentPrice != null ? LK.state.tentPrice : LK.TENT.defaultPrice;
-// share of guests who would pay this price (same budget rule as for recipes)
-LK.tentAcceptance = price => {
-  const B = LK.GUEST_BUDGET, need = (price != null ? price : LK.tentPrice()) / LK.TENT.fair / B.maxRatio;
+// a tent with tag rent standing outside the bar (a patched tent inside is only decoration)
+LK.isRentTent = o => !!(o && LK.FURNITURE[o.type] && LK.FURNITURE[o.type].tags.includes('rent') && !LK.state.world.isBar(o.x, o.y));
+LK.rentTents = (onlyBuilt) => LK.state.world.objsWithTag('rent', !!onlyBuilt).filter(o => !LK.state.world.isBar(o.x, o.y));
+// how good a tent is (data rentQuality, 1 = the rental tent)
+LK.tentQuality = o => (o && LK.FURNITURE[o.type] && LK.FURNITURE[o.type].rentQuality) || 1;
+LK.tentFair = o => Math.round(LK.TENT.fair * LK.tentQuality(o));
+LK.tentDefaultPrice = o => Math.max(5, Math.round(LK.TENT.defaultPrice * LK.tentQuality(o) / 5) * 5);
+// its price per day: set per tent; old saves had one price for all (S.tentPrice) - it still counts for rental tents
+LK.tentPrice = o => {
+  if (o && o.rentPrice != null) return o.rentPrice;
+  if ((!o || o.type === 'rentTent') && LK.state.tentPrice != null) return LK.state.tentPrice;
+  return o ? LK.tentDefaultPrice(o) : LK.TENT.defaultPrice;
+};
+// 0..1: quality × condition (0 below minHp, half at minHp, full when undamaged), less when dirty
+LK.tentAppeal = o => {
+  const T = LK.TENT;
+  if (!o || o.hp < T.minHp) return 0;
+  const cond = 0.5 + 0.5 * LK.clamp((o.hp - T.minHp) / (100 - T.minHp), 0, 1);
+  return LK.clamp(LK.tentQuality(o) * cond * (o.dirty ? T.dirtyAppeal : 1), 0, 1);
+};
+// share of guests who would pay this price for tent o (same budget rule as for recipes)
+LK.tentAcceptance = (o, price) => {
+  const B = LK.GUEST_BUDGET, need = (price != null ? price : LK.tentPrice(o)) / (o ? LK.tentFair(o) : LK.TENT.fair) / B.maxRatio;
   return LK.clamp((B.max - need) / (B.max - B.min), 0, 1);
 };
-LK.tentLevel = price => { const a = LK.tentAcceptance(price); return a >= LK.PRICE_LEVELS.fair ? 'fair' : a >= LK.PRICE_LEVELS.pricey ? 'pricey' : 'expensive'; };
+LK.tentLevel = (o, price) => { const a = LK.tentAcceptance(o, price); return a >= LK.PRICE_LEVELS.fair ? 'fair' : a >= LK.PRICE_LEVELS.pricey ? 'pricey' : 'expensive'; };
 LK.tenantActive = c => !!(c && c.tenant && !c.tenant.ending && c.tenant.tent.rent && c.tenant.tent.rent.tenant === c);
 
-// a guest coming in: maybe he rents a free tent
+// a guest coming in: maybe he rents a free tent - the most appealing one he can afford, with
+// chance rentChance × its appeal (a new rental tent: 30 %, a patched one at most 18 %, less when damaged / dirty)
 LK.maybeRentTent = function (c) {
   const S = LK.state, T = LK.TENT;
-  if (c.thief || c.tenant || Math.random() > T.rentChance) return false;
-  const price = LK.tentPrice();
-  if (price / T.fair > c.budget * LK.GUEST_BUDGET.maxRatio) return false;            // too expensive for him
-  const tent = LK.rentTents(true).find(o => !o.rent && o.hp >= T.minHp && S.world.pathAdjacent(c.tx, c.ty, o.x, o.y) !== null);
+  if (c.thief || c.tenant) return false;
+  const max = c.budget * LK.GUEST_BUDGET.maxRatio;
+  const cands = LK.rentTents(true).filter(o => !o.rent && LK.tentAppeal(o) > 0 && LK.tentPrice(o) / LK.tentFair(o) <= max)
+    .map(o => ({ o, a: LK.tentAppeal(o) + Math.random() * 0.05 })).sort((p, q) => q.a - p.a);
+  if (!cands.length || Math.random() >= T.rentChance * LK.tentAppeal(cands[0].o)) return false;
+  const tent = (cands.find(e => S.world.pathAdjacent(c.tx, c.ty, e.o.x, e.o.y) !== null) || {}).o;
   if (!tent) return false;
-  const days = LK.rint(T.days[0], T.days[1]);
-  tent.rent = { tenant: c, until: S.day + days - 1, days, paid: 0, since: S.day };
+  const days = LK.rint(T.days[0], T.days[1]), price = LK.tentPrice(tent);
+  tent.rent = { tenant: c, until: S.day + days - 1, days, paid: 0, since: S.day, price };
   c.tenant = { tent, visitT: LK.rint(T.visitEvery[0], T.visitEvery[1]) };
   c.longStay = true;
   LK.payRent(tent);
@@ -51,7 +74,7 @@ LK.maybeRentTent = function (c) {
   return true;
 };
 LK.payRent = function (tent) {
-  const S = LK.state, p = LK.tentPrice();
+  const S = LK.state, p = tent.rent.price != null ? tent.rent.price : LK.tentPrice(tent);
   S.money += p; S.today.income += p;
   tent.rent.paid += p; tent.rentIncome = (tent.rentIncome || 0) + p;
   LK.fx.push({ type: 'money', x: tent.x + 0.5, y: tent.y + 0.5, t: 1.4, text: '+' + p });
@@ -184,7 +207,7 @@ LK.tentNewDay = function () {
   for (const o of LK.rentTents(false)) {
     if (!o.rent) continue;
     if (S.day > o.rent.until) LK.endRent(o, 'checkout');
-    else { LK.payRent(o); total += LK.tentPrice(); }
+    else { const m = S.money; LK.payRent(o); total += S.money - m; }
   }
   if (total) LK.log(LK.t('log.tentRentDay', { total }), 'good');
 };

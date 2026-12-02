@@ -1,6 +1,8 @@
 // La Kurwa - the Order of the Holy Flame (Zakon Świętego Płomienia): rent collectors.
 // Three invulnerable soldiers come every LK.RENT.everyDays days at noon and collect
-// LK.RENT.perTile Mariuszki per tile of the bar building. Not enough money: they take all
+// LK.RENT.perTile Mariuszki per tile of the bar building (perTileBig above bigTiles tiles) plus the rental tents;
+// 20 % off (goodDiscount) when the reputation was above goodRep for goodHours game hours since their last visit
+// (O.goodRepH, counted in LK.orderUpdate). Not enough money: they take all
 // the money plus supplies and give a warning. LK.RENT.maxWarnings warnings = game over.
 // Paying LK.RENT.clearAfter visits in a row clears the warnings.
 'use strict';
@@ -16,11 +18,19 @@ LK.barSize = function () {
   for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) if (w.isBar(x, y)) n++;
   return n;
 };
-LK.rentTentCount = () => (LK.rentTents ? LK.rentTents(true).length : 0);
-LK.rentDue = () => LK.barSize() * LK.RENT.perTile + LK.rentTentCount() * LK.RENT.perTent;
+// rental tents count for the rent by their quality (a patched tent 0.6 × perTent)
+LK.rentTentCount = () => (LK.rentTents ? Math.round(LK.rentTents(true).reduce((a, o) => a + LK.tentQuality(o), 0) * 10) / 10 : 0);
+// the building's part: perTile for the first bigTiles tiles, perTileBig for the rest
+LK.rentTiles = (n = LK.barSize()) => { const R = LK.RENT; return Math.min(n, R.bigTiles) * R.perTile + Math.max(0, n - R.bigTiles) * R.perTileBig; };
+LK.rentTilesText = (n = LK.barSize()) => { const R = LK.RENT;
+  return n > R.bigTiles ? LK.t('rent.tiles2', { n: R.bigTiles, per: R.perTile, rest: n - R.bigTiles, per2: R.perTileBig }) : LK.t('rent.tiles', { n, per: R.perTile }); };
+LK.rentFull = () => LK.rentTiles() + Math.round(LK.rentTentCount() * LK.RENT.perTent);
+// the good-reputation discount (0 or goodDiscount): earned when the reputation stayed above goodRep long enough
+LK.rentDiscount = () => (LK.orderState().goodRepH || 0) >= LK.RENT.goodHours ? LK.RENT.goodDiscount : 0;
+LK.rentDue = () => Math.round(LK.rentFull() * (1 - LK.rentDiscount()));
 LK.orderState = function () {
   const S = LK.state;
-  if (!S.order) S.order = { warnings: 0, paidStreak: 0, nextDay: LK.RENT.everyDays, squad: null };
+  if (!S.order) S.order = { warnings: 0, paidStreak: 0, nextDay: LK.RENT.everyDays, squad: null, goodRepH: 0 };
   return S.order;
 };
 
@@ -68,8 +78,9 @@ const unitPrice = (cat, k) => cat === 'stock' ? LK.INGREDIENTS[k].price : (LK.GO
 // pay the rent; returns a report
 LK.collectRent = function () {
   const S = LK.state, O = LK.orderState(), R = LK.RENT;
-  const rent = LK.rentDue();
-  const rep = { rent, paid: 0, seized: [], warning: false };
+  const rent = LK.rentDue(), discount = LK.rentDiscount();
+  const rep = { rent, full: LK.rentFull(), discount, paid: 0, seized: [], warning: false };
+  O.goodRepH = 0;                                              // a new period starts
   if (S.money >= rent) {
     S.money -= rent; S.today.expense += rent; rep.paid = rent;
     O.paidStreak++;
@@ -103,8 +114,14 @@ LK.collectRent = function () {
 function demand(sq) {
   const leader = sq.members[0], O = LK.orderState();
   const rep = LK.collectRent();
+  sq.rent = rep.rent;                                          // the top bar shows what this visit cost while they leave
+  if (rep.discount) {                                          // the good-reputation discount: the leader says so
+    const pct = Math.round(rep.discount * 100);
+    LK.log(LK.t('log.rentDiscount', { order: LK.t('order.name'), pct, full: rep.full, rent: rep.rent, rep: LK.RENT.goodRep }), 'good');
+  }
   if (!rep.warning) {
-    leader.say(rep.cleared ? LK.t('say.orderForgiven') : LK.t('say.orderThanks', { rent: rep.rent }), 3.5);
+    leader.say(rep.cleared ? LK.t('say.orderForgiven') : rep.discount ? LK.t('say.orderDiscount', { pct: Math.round(rep.discount * 100), rent: rep.rent })
+      : LK.t('say.orderThanks', { rent: rep.rent }), rep.discount ? 5 : 3.5);
     LK.log(LK.t(rep.cleared ? 'log.rentPaidCleared' : 'log.rentPaid', { rent: rep.rent, order: LK.t('order.name') }), rep.cleared ? 'good' : 'warn');
   } else {
     leader.say(LK.t('say.orderWarn', { w: rep.warnings, max: LK.RENT.maxWarnings }), 4);
@@ -118,6 +135,7 @@ function demand(sq) {
 // runs every simulation step
 LK.orderUpdate = function (dt) {
   const S = LK.state, w = S.world, O = LK.orderState();
+  if (S.rep > LK.RENT.goodRep && !O.squad) O.goodRepH = (O.goodRepH || 0) + dt * 2 / 60;   // game hours (1 s = 2 game min)
   if (!O.squad) {
     if (S.day >= O.nextDay && LK.hour() >= LK.RENT.hour) spawnSquad();
     return;
@@ -140,7 +158,7 @@ LK.orderUpdate = function (dt) {
   if (sq.state === 'arrive') {
     if ((!busy && sq.members.every(c => !c.path.length) && sq.t > 2) || sq.t > 90) {
       sq.state = 'demand'; sq.t = 0;
-      sq.members[0].say(LK.t('say.orderDemand', { rent: LK.rentDue() }), 3);
+      sq.members[0].say(LK.t(LK.rentDiscount() ? 'say.orderDemandDiscount' : 'say.orderDemand', { rent: LK.rentDue(), pct: Math.round(LK.rentDiscount() * 100) }), 3.5);
     }
   } else if (sq.state === 'demand') {
     if (sq.t > LK.RENT.demandWait && !busy) {
