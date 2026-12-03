@@ -24,7 +24,7 @@ function introSteps() {
           .sort((a, b) => LK.dist(a.x, a.y, P().x, P().y) - LK.dist(b.x, b.y, P().x, P().y))[0] || w.objsWithTag('seat', true)[0];
         const ent = w.entrances()[0];
         const c = new LK.Char('client', { x: ent.inside[0], y: ent.inside[1] });
-        Object.assign(c, { prefs: LK.makePrefs(), mood: 70, budget: 1.5, patience: 999, rounds: 1, exitX: 0, exitY: w.route[0], drunk: 0, visited: true, ateFood: true });   // ateFood: he orders a drink (mixed at the counter)
+        Object.assign(c, { prefs: LK.makePrefs(), mood: 70, budget: 1.5, patience: 999, rounds: 1, drunk: 0, visited: true, ateFood: true }); LK.leaveByNearest(c);   // ateFood: he orders a drink (mixed at the counter)
         seat.reserved = c.id; c.seat = seat; c.goTo(seat.x, seat.y);
         c.ai = { state: 'toSeat' };
         S().chars.push(c);

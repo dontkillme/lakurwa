@@ -36,13 +36,15 @@ LK.orderState = function () {
 
 function spawnSquad() {
   const S = LK.state, w = S.world, O = LK.orderState();
-  const row = w.route[0];
+  // they come by the entry point nearest the bar (roads: world.js)
+  const ent0 = w.entrances()[0], gate = (ent0 && w.nearestGate('entry', ent0.outside[0], ent0.outside[1])) || LK.entryGate();
   const names = LK.ORDER_MEMBERS.slice().sort(() => Math.random() - 0.5);
   const members = [0, 1, 2].map(i => {
-    const c = new LK.Char('order', { name: LK.t('name.brother', { name: names[i] }), sheet: 'soldier', hue: 0, female: false, x: 0, y: row + (i % 2), str: 9, sta: 9, int: 6,
+    const c = new LK.Char('order', { name: LK.t('name.brother', { name: names[i] }), sheet: 'soldier', hue: 0, female: false, x: gate.x, y: gate.y, str: 9, sta: 9, int: 6,
       skills: { fighting: 80 } });
     c.invulnerable = true;
     c.recalc(); c.hp = c.maxHp;
+    LK.placeAtGate(c, gate, i);
     S.chars.push(c);
     return c;
   });
@@ -50,7 +52,7 @@ function spawnSquad() {
   // where to stand: the leader just inside the entrance, the others beside him
   const ent = w.entrances()[0];
   const spot = ent ? ent.inside : [w.def.merchantSpot.x, w.def.merchantSpot.y];
-  members[0].goTo(spot[0], spot[1]) || (ent && members[0].goTo(ent.outside[0], ent.outside[1]));
+  members[0].goRoad(spot[0], spot[1]) || (ent && members[0].goRoad(ent.outside[0], ent.outside[1]));
   // the two others stand inside the bar next to the leader (different tiles)
   const taken = new Set([spot[0] + ',' + spot[1]]);
   members.slice(1).forEach(c => {
@@ -164,12 +166,12 @@ LK.orderUpdate = function (dt) {
     if (sq.t > LK.RENT.demandWait && !busy) {
       demand(sq);
       sq.state = 'leave'; sq.t = 0;
-      for (const c of sq.members) c.goTo(w.W - 1, w.route[0]) || c.goTo(0, w.route[0]);
+      for (const c of sq.members) { LK.leaveByNearest(c); c.goExit(); }   // the nearest exit
     }
   } else if (sq.state === 'leave') {
     for (const c of sq.members) if (!c.path.length && !c.hostile && sq.t > 1) {
-      if (c.tx >= w.W - 1 || c.tx <= 0 || sq.t > 60) c.kind = 'gone';
-      else c.goTo(w.W - 1, w.route[0]);
+      if (LK.atExit(c) || sq.t > 60) c.kind = 'gone';
+      else c.goExit();
     }
     if (sq.members.every(c => c.kind === 'gone') || sq.t > 90) {
       for (const c of sq.members) c.kind = 'gone';

@@ -96,5 +96,8 @@ Artist: Kenney, www.kenney.nl (CC0 / public domain - credit not required, given 
 
 LA KURWA OWN ICONS
 
-gfx/items/icon_axe.png, gfx/items/icon_sledgehammer.png (tool icons, drawn in the style of the Kenney item sheet)
+gfx/items/icon_axe.png, gfx/items/icon_sledgehammer.png (tool icons), gfx/items/icon_fruits.png (fruits) - drawn in the style of the Kenney item sheet
 Made for La Kurwa, CC0 / public domain
+
+gfx/adjusted_isometrics/water_destilator.png, gfx/adjusted_isometrics/alco_destilator.png (distillers)
+Supplied by the project owner for La Kurwa

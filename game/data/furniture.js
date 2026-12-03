@@ -4,6 +4,9 @@
 // anchor: auto|tile|bottom, scale (bottom-anchored), big (tile-anchored), dx/dy: pixel offsets, icon: item icon overlay,
 // light: light radius in tiles, speed: cooking speed, vendor: merchant vendor skill needed, nosell: world decoration only,
 // placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead. tag rent: a tent guests can rent when it stands outside the bar, rentQuality: how good it is (1 = rental tent; price and appeal, js/tents.js). tag ratAltar: js/rats.js. tag dropBox: a box of dropped goods (js/boxes.js).
+// produce: makes things over time (staff: maintenance collects it), actions: special actions (gather...) - js/produce.js. still: a station that makes drinks from ingredients (recipes: { id: { in, out, time s } }) - js/stills.js.
+// harvest: { tool: chop|break|hand, work: s, yield: { goods or ingredient: [min, max] }, after: remove|regrow|respawn, leaves: furniture left behind, hours: regrow / respawn time, hide: unseen while regrowing, staff: staff pick it too (hand) } - js/harvest.js (editor: Harvesting).
+// craft: own crafting recipe - js/craft.js.
 LK.FURNITURE = {
   counter: { name: "Bar counter", sprite: "bookcaseHalfWideEmpty", dirs: ["S", "W", "N", "E"], block: true, tags: ["counter"], price: 560, tech: "tinkering", work: 8 },
   stool: { name: "Barrel stool", sprite: "barrel", dirs: ["E", "S", "W", "N"], block: false, tags: ["seat"], price: 150, tech: "tinkering", work: 3, big: 1.2, scale: 1.25 },
@@ -25,8 +28,10 @@ LK.FURNITURE = {
   barrel: { name: "Barrels", sprite: "barrels", dirs: ["E", "S", "W", "N"], block: true, tags: ["storage"], price: 120, tech: "tinkering", work: 2, capacity: 7 },
   crates: { name: "Crates", sprite: "woodenCrates", dirs: ["E", "S", "W", "N"], block: true, tags: ["storage"], price: 115, tech: "tinkering", work: 2, capacity: 8 },
   sacks: { name: "Sacks", sprite: "sacksCrate", dirs: ["E", "S", "W", "N"], block: true, tags: ["storage"], price: 82, tech: "tinkering", work: 2, capacity: 6 },
-  well: { name: "Well", sprite: "well", dirs: [""], block: true, tags: ["usable"], price: 450, tech: "tinkering", work: 10, outdoor: true, big: 1.1, actions: ["gather"], produce: { cat: "stock", item: "dirtyWater", every: 180, amount: [1, 1], chance: 0.6, max: 1, icon: "💧", unit: "L" } },
-  watergather: { name: "Water gatherer", sprite: "watergather", dirs: [""], block: true, tags: ["usable"], price: 320, tech: "tinkering", work: 6, outdoor: true, big: 1, actions: ["gather"], produce: { cat: "stock", item: "dirtyWater", every: 240, amount: [1, 2], max: 10, icon: "💧", unit: "L" } },
+  well: { name: "Well", sprite: "well", dirs: [""], block: true, tags: ["usable"], price: 450, tech: "tinkering", work: 10, outdoor: true, big: 1.1, actions: ["gather"], produce: { cat: "stock", item: "dirtyWater", every: 180, amount: [1, 1], chance: 0.6, max: 1, icon: "💧", unit: "L", staff: true } },
+  waterStill: { name: "Water distiller", sprite: "water_destilator", dirs: [""], block: true, tags: ["usable", "still"], price: 450, tech: "tinkering", work: 8, big: 1, actions: ["stillCollect", "stillStart"], still: { recipes: { cleanWater: { in: { dirtyWater: 2 }, out: { water: 1 }, time: 60 }, wine: { in: { water: 4, fruits: 4 }, out: { wine: 3 }, time: 80 } } }, dx: -9, dy: 12 },
+  alcoStill: { name: "Alcohol distiller", sprite: "alco_destilator", dirs: [""], block: true, tags: ["usable", "still"], price: 700, tech: "tinkering", work: 10, big: 1.45, actions: ["stillCollect", "stillStart"], still: { recipes: { vodka: { in: { water: 2, potatoes: 4 }, out: { vodka: 1 }, time: 60 }, moonshine: { in: { water: 4, potatoes: 8, fruits: 2 }, out: { moonshine: 4 }, time: 120 } } }, dx: -12, dy: 16 },
+  watergather: { name: "Water gatherer", sprite: "watergather", dirs: [""], block: true, tags: ["usable"], price: 320, tech: "tinkering", work: 6, outdoor: true, big: 1, actions: ["gather"], produce: { cat: "stock", item: "dirtyWater", every: 240, amount: [1, 2], max: 10, icon: "💧", unit: "L", staff: true } },
   workbench: { name: "Workbench", sprite: "displayCaseOpen", dirs: ["E", "S", "W", "N"], block: true, tags: ["workbench"], price: 900, tech: "tinkering", work: 6, big: 1.3 },
   sword: { name: "Trophy case", sprite: "displayCaseSword", dirs: ["E", "S", "W", "N"], block: true, tags: ["decor"], price: 90, tech: "tinkering", work: 4, vendor: 25, big: 1.3 },
   corn: { name: "Mutant corn", sprite: "cornDouble", dirs: ["E", "S", "W", "N"], block: true, tags: [], nosell: true },
@@ -54,8 +59,8 @@ LK.FURNITURE = {
   pine: { actions: ["chop"], harvest: { tool: "chop", work: 9, yield: { wood: [2, 4] }, leaves: "stump" }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.85, name: "Pine tree", sprite: "grass_o242", nosell: true },
   leafyTree: { actions: ["chop"], harvest: { tool: "chop", work: 9, yield: { wood: [2, 4] }, leaves: "stump" }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.85, name: "Leafy tree", sprite: "grass_o246", nosell: true },
   blueTree: { actions: ["chop"], harvest: { tool: "chop", work: 9, yield: { wood: [2, 4] }, leaves: "stump" }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.85, name: "Blue-green tree", sprite: "grass_o237", nosell: true },
-  cactusBig: { dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Big cactus", sprite: "desert_o292", nosell: true },
-  cactusRound: { dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Round cactus", sprite: "desert_o294", nosell: true },
+  cactusBig: { actions: ["cutJuice"], produce: { cat: "stock", item: "cactus", every: 2880, amount: [1, 2], max: 2, startFull: true, regrow: true, icon: "🌵" }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Big cactus", sprite: "desert_o292", nosell: true },
+  cactusRound: { actions: ["cutJuice"], produce: { cat: "stock", item: "cactus", every: 2880, amount: [1, 1], max: 1, startFull: true, regrow: true, icon: "🌵" }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Round cactus", sprite: "desert_o294", nosell: true },
   skull: { dirs: [""], block: false, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Skull", sprite: "desert_o293", nosell: true },
   tuft: { dirs: [""], block: false, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Dry grass", sprite: "desert_o084", nosell: true },
   rock1: { actions: ["break"], harvest: { tool: "break", work: 8, yield: { materials: [2, 3] } }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Rock", sprite: "desert_o100", nosell: true },
@@ -69,8 +74,8 @@ LK.FURNITURE = {
   portal: { dirs: [""], block: false, tags: ["flat"], tech: "tinkering", work: 3, big: 1, name: "Strange portal", sprite: "desert_o296", nosell: true },
   stalagmite: { actions: ["break"], harvest: { tool: "break", work: 7, yield: { materials: [1, 3] } }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Stalagmites", sprite: "cave_o098", nosell: true },
   dropBox: { name: "Dropped box", sprite: "woodenCrate", dirs: ["E", "S", "W", "N"], block: false, tags: ["dropBox"], tech: "tinkering", work: 1, nosell: true, actions: ["pickBox"] },
-  caveMushroom: { actions: ["gather"], produce: { cat: "stock", item: "mushrooms", every: 4320, amount: [1, 2], max: 2, startFull: true, regrow: true, hideEmpty: true, icon: "🍄" }, dirs: [""], block: false, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Glowing mushrooms", sprite: "cave_o093", nosell: true },
+  caveMushroom: { actions: ["gather"], produce: { cat: "stock", item: "mushrooms", every: 4320, amount: [1, 2], max: 2, startFull: true, regrow: true, hideEmpty: true, icon: "🍄", staff: true }, dirs: [""], block: false, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Glowing mushrooms", sprite: "cave_o093", nosell: true },
   caveRocks: { actions: ["break"], harvest: { tool: "break", work: 9, yield: { materials: [2, 4] } }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Cave rocks", sprite: "cave_o101", nosell: true },
-  mineSupport: { dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Mine support", sprite: "cave_o081", nosell: true },
+  mineSupport: { dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Mine support", sprite: "cave_o081", nosell: true, harvest: { tool: "chop", work: 7, yield: { wood: [3, 5] } } },
   boat2: { actions: ["chop"], harvest: { tool: "chop", work: 12, yield: { wood: [2, 4], scrap: [1, 3] } }, dirs: [""], block: true, tags: [], tech: "tinkering", work: 3, big: 0.8, name: "Old boat (turned)", sprite: "desert_o143", nosell: true, parts: [{ sprite: "desert_o145", dx: 83, dy: -30, ty: -1, block: true }, { sprite: "desert_o156", dx: 133, dy: -70, block: true }] }
 };

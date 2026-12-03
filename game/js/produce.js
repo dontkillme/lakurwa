@@ -10,13 +10,15 @@
 //              icon: '💧', unit: 'L',              shown over the object with the amount (unit: else the item's unit)
 //              startFull: true,                   a new game / newly placed object starts full (wild mushrooms on the map)
 //              regrow: true,                      gathering everything restarts the timer (grows back `every` minutes later)
-//              hideEmpty: true }                  not drawn while there is nothing (picked mushrooms)
+//              hideEmpty: true,                   not drawn while there is nothing (picked mushrooms)
+//              staff: true }                      maintenance staff collect it when nothing needs fixing (false: only the owner;
+//                                                 editor → Furniture → "Makes things by itself")
 //   State on the object: o.prod (amount waiting), o.prodNext (game time of the next roll), o.input (for `needs`).
 //   Only built objects produce; a roll that finds the object full (or without inputs) makes nothing.
 //
 // SPECIAL ACTIONS - a furniture entry with `actions: ['gather', …]`, keys of LK.OBJ_ACTIONS:
 //   { label(o) → text (item menu, log), can(o, c) → bool, work: base seconds, skill: speeds it up (or time(o, c) → seconds),
-//     run(o, c) → does it, staff: maintenance staff do it by themselves when nothing needs fixing }
+//     run(o, c) → does it, staff: maintenance staff do it by themselves when nothing needs fixing (true or staff(o) → bool) }
 //   The owner uses them with E (outside the bar: the item menu, main.js LK.itemActions; inside: E next to it).
 //   Future ideas fit here: 'load' (put potatoes + water into a distiller → o.input), 'harvest' (corn), …
 'use strict';
@@ -24,7 +26,8 @@
 LK.OBJ_ACTIONS = {
   // take what a producer made into your hands (carried into the storage like bought goods)
   gather: {
-    work: 3, skill: 'tinkering', staff: true,
+    work: 3, skill: 'tinkering',
+    staff: o => ((LK.FURNITURE[o.type] || {}).produce || {}).staff !== false,   // produce.staff: false = only the owner collects it
     label(o) {
       const p = LK.FURNITURE[o.type].produce, n = Math.floor(o.prod || 0);
       return LK.t('act.gather', { n, unit: LK.prodUnit(p), name: LK.prodName(p) });
@@ -108,7 +111,7 @@ LK.findActionJob = function (c) {
   let best = null, bd = 1e9;
   for (const o of S.world.objects) {
     if (taken.has(o)) continue;
-    const act = LK.objActions(o, c).find(a => LK.OBJ_ACTIONS[a].staff);
+    const act = LK.objActions(o, c).find(a => { const st = LK.OBJ_ACTIONS[a].staff; return typeof st === 'function' ? st(o) : st; });
     if (!act) continue;
     const d = LK.dist(c.x, c.y, o.x, o.y);
     if (d < bd) { bd = d; best = { target: o, act }; }
@@ -123,7 +126,17 @@ LK.idleObjSay = function (p, o, pointed) {
   if (!o.built) return false;                                  // a blueprint: E builds it (fix)
   if (def.harvest && !def.produce) {
     if (!pointed) return false;
-    p.say(LK.t('say.needTool', { tool: LK.toolNames ? LK.toolNames(def.harvest.tool) : def.harvest.tool }), 1.8);
+    if (LK.regrowing && LK.regrowing(o)) p.say(LK.t('say.regrowing', { h: Math.max(1, Math.ceil((o.regrowAt - LK.state.time) / 60)) }), 1.8);
+    else if (def.harvest.tool === 'hand') return false;
+    else p.say(LK.t('say.needTool', { tool: LK.toolNames ? LK.toolNames(def.harvest.tool) : def.harvest.tool }), 1.8);
+    return true;
+  }
+  // an action that needs a tool (cactus juice: the axe) - like trees, it only answers when pointed at
+  const toolAct = def.actions.map(a => LK.OBJ_ACTIONS[a]).find(A => A && A.tool);
+  if (toolAct) {
+    if (!pointed) return false;
+    if ((o.prod || 0) >= 1 && LK.toolOf && LK.toolOf(p) !== toolAct.tool) p.say(LK.t('say.needTool', { tool: LK.toolNames(toolAct.tool) }), 1.8);
+    else p.say(LK.t('say.nothingYet', { name: LK.prodName(def.produce) }), 1.5);
     return true;
   }
   p.say(def.produce ? LK.t('say.nothingYet', { name: LK.prodName(def.produce) }) : LK.t('say.nothingHere'), 1.5);

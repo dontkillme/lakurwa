@@ -25,6 +25,10 @@ LK.RAT = {
   nibble: [5, 9],            // seconds of nibbling
   take: [1, 2],              // food units taken
   batHit: 0.5,               // share of the thief's max health taken by the baseball bat
+  ghoulCooldown: 30,         // feral ghouls (ghouls.js): s between two rounds of swings (hit and run, then again)
+  ghoulHits: 3,              // swings per round, each at a different feral (fewer when fewer attack)
+  ghoulRushMax: 12,          // s: can't get to that feral -> leaves him out of this round
+  retreat: 6,                // tiles the rat runs off after hitting a feral ghoul (it stays on the map)
   altarChance: 0.35,         // the merchant has a rat altar this often
   seeRange: 4.5,             // guests this close to the altar (and not behind a wall... roughly) see it
   seenRep: 1,                // reputation lost per guest who sees it
@@ -45,8 +49,8 @@ LK.ownsAltar = () => LK.ratAltars().length > 0 || Object.entries(LK.state.furn).
 // guardian (dev): this rat protects the storage even without a stocked altar
 LK.spawnRat = function (guardian) {
   const S = LK.state, w = S.world;
-  const fromW = Math.random() < 0.5, y = LK.pick(w.route);
-  const r = new LK.Char('rat', { name: LK.t('name.rat'), x: fromW ? 0 : w.W - 1, y, str: 2, sta: 2, int: 2, skills: { fighting: 10 } });
+  const g = LK.entryGate();                                 // rats come in where travellers do (roads: world.js)
+  const r = new LK.Char('rat', { name: LK.t('name.rat'), x: g.x, y: g.y, str: 2, sta: 2, int: 2, skills: { fighting: 10 } });
   r.maxHp = r.hp = LK.RAT.hp; r.carryCap = 99;
   r.ai = { state: 'wander', t: 0 };
   r.ratLoot = {};
@@ -56,12 +60,12 @@ LK.spawnRat = function (guardian) {
 };
 const ratLootEmpty = r => !Object.keys(r.ratLoot || {}).length;
 const ratLootText = r => Object.entries(r.ratLoot).map(([k, n]) => n + '× ' + LK.ingName(k)).join(', ');
-// flee off the map, very fast; slow: after a hit, the first LK.RAT.fleeSlowTiles tiles at a normal pace
+// flee off the map (by the nearest exit), very fast; slow: after a hit, the first LK.RAT.fleeSlowTiles tiles at a normal pace
 function flee(r, slow) {
-  const w = LK.state.world, ex = r.tx < w.W / 2 ? 0 : w.W - 1;
   r.speedMul = slow ? LK.RAT.fleeSlowSpeed : LK.RAT.fleeSpeed; r.running = false;
   r.ai = { state: 'flee', slow: !!slow, fromX: r.x, fromY: r.y };
-  if (!r.goTo(ex, LK.pick(w.route)) && !r.goTo(w.W - 1 - ex, w.route[0])) r.kind = 'gone';
+  LK.leaveByNearest(r);
+  if (!r.goTo(r.exitX, r.exitY)) r.kind = 'gone';
 }
 const stopChasing = r => { for (const c of LK.state.chars) if (c.hostile === r) { c.hostile = null; c.path = []; } };
 // a hit rat that has not sped up yet can still be caught (security keeps chasing it)
@@ -126,19 +130,32 @@ LK.ratAI = function (r, dt) {
     return;
   }
   const guard = r.guardian || LK.altarActive();             // r.guardian: dev protector rat (no altar needed); stocked altar: no rat steals
-  // ---- the protector (only one rat): a thief in the storage room?
+  // ---- the protector (only one rat): a thief in the storage room? a feral ghoul attacking people (ghouls.js)?
   if (guard && LK.protectorRat() === r) {
-    const thief = S.chars.find(t => LK.isThief(t) && t.active && w.room(t.tx, t.ty) === 'S' && ['heist', 'search', 'toWindow'].includes(t.ai.state));
+    let thief = S.chars.find(t => LK.isThief(t) && t.active && w.room(t.tx, t.ty) === 'S' && ['heist', 'search', 'toWindow'].includes(t.ai.state));
+    if (!thief && a.state === 'rush' && a.ghoul) {             // keeps going for the feral it chose ...
+      const f = a.thief;
+      if (LK.feralOn(f) && f.active && !f.frozen && a.t < R.ghoulRushMax) thief = f;
+      else if (a.t >= R.ghoulRushMax) (r.batRound || (r.batRound = { hit: [], skip: [] })).skip.push(f.id);   // ... unless it can't get to him
+    }
+    if (!thief && LK.feralBatTarget && !(r.ghoulBatAt > S.simT)) thief = LK.feralBatTarget(r);   // hit and run: again after LK.RAT.ghoulCooldown
+    if (!thief && r.batRound) { r.batRound = null; r.ghoulBatAt = S.simT + R.ghoulCooldown; }  // nobody left for this round: cooldown
     if (thief) {
-      if (a.state !== 'rush') { r.ai = { state: 'rush', thief, repath: 0 }; r.work = null; r.say(LK.t('say.ratRush'), 1.5); }
+      if (a.state !== 'rush' || a.thief !== thief) { r.ai = { state: 'rush', thief, repath: 0, t: 0, ghoul: !LK.isThief(thief) }; r.work = null; r.say(LK.t('say.ratRush'), 1.5); }
       const b = r.ai;
-      b.repath -= dt;
+      b.repath -= dt; b.t += dt;
       r.speedMul = R.rushSpeed;
-      if (LK.dist(r.x, r.y, thief.x, thief.y) <= 1.5 && LK.canHit(r, thief)) { ratWhack(r, thief); return; }
+      // in reach: 1.5 tiles, or standing on a neighbouring tile with nowhere closer to go (as in LK.fightStep) - never through a wall
+      if ((LK.dist(r.x, r.y, thief.x, thief.y) <= 1.5 || (!r.path.length && rcheb(r.tx, r.ty, thief.tx, thief.ty) <= 1)) && LK.canHit(r, thief)) { ratWhack(r, thief); return; }
       if (b.repath <= 0 || !r.path.length) { b.repath = 0.5; if (!r.goAdjacent(thief.tx, thief.ty)) r.goTo(thief.tx, thief.ty); }
       return;
     }
     if (a.state === 'rush') r.ai = { state: 'wander', t: 0 };
+  }
+  // ---- after the bat on a feral ghoul: running off a few tiles, then back to wandering
+  if (a.state === 'retreat') {
+    if (!r.path.length) { r.speedMul = R.wanderSpeed; r.ai = { state: 'wander', t: 1 }; }
+    return;
   }
   // ---- thief rat: nibbling in the storage
   if (a.state === 'nibble') {
@@ -259,7 +276,18 @@ function whackImpact(r, thief) {
   LK.fx.push({ type: 'dizzy', x: thief.x, y: thief.y, t: 2.6, follow: thief });
   if (LK.fxBurst) { LK.fxBurst(thief.x, thief.y, 70, 16, 'star'); LK.fxBurst(thief.x, thief.y, 50, 10, 'shard'); }
   LK.shake = Math.max(LK.shake || 0, 0.8);
-  LK.log(LK.t('log.ratBat', { thief: thief.name }), 'good');
+  LK.log(LK.t(LK.isFeral && LK.isFeral(thief) ? 'log.ratBatGhoul' : 'log.ratBat', { thief: thief.name }), 'good');
+}
+// after the bat on a feral ghoul: run a few tiles away from him (not off the map - it comes back after the cooldown)
+function ratRetreat(r, from) {
+  const w = LK.state.world, R = LK.RAT;
+  let ux = r.x - from.x, uy = r.y - from.y; const l = Math.hypot(ux, uy) || 1; ux /= l; uy /= l;
+  r.speedMul = R.fleeSpeed; r.running = false;
+  for (let d = R.retreat; d >= 2; d--) for (const turn of [0, 0.6, -0.6, 1.2, -1.2]) {
+    const c = Math.cos(turn), sn = Math.sin(turn), x = Math.round(r.x + (ux * c - uy * sn) * d - 0.5), y = Math.round(r.y + (ux * sn + uy * c) * d - 0.5);
+    if (w.inb(x, y) && w.walkable(x, y) && r.goTo(x, y)) { r.ai = { state: 'retreat' }; return; }
+  }
+  r.speedMul = R.wanderSpeed; r.ai = { state: 'wander', t: 1 };
 }
 // called every frame with real seconds from LK.updateEffects (fx.js)
 LK.updateWhacks = function (dt) {
@@ -274,8 +302,14 @@ LK.updateWhacks = function (dt) {
       k.done = true;
       r.frozen = false; th.frozen = false; th.pose = null; r.whack = null;
       if (th.hp <= 0 && !(th.ko > 0)) LK.knockOut(th, r);
-      LK.thiefSpotted(th, r);                          // the alarm
-      flee(r);
+      if (LK.isFeral && LK.isFeral(th)) {
+        // a round: up to LK.RAT.ghoulHits swings, each at a different feral; then run and cool down
+        const rd = r.batRound || (r.batRound = { hit: [], skip: [] });
+        rd.hit.push(th.id);
+        if (rd.hit.length < LK.RAT.ghoulHits && LK.feralBatTarget(r)) { r.ai = { state: 'wander', t: 0 }; r.say(LK.t('say.ratRush'), 1); }   // straight to the next one (ratAI)
+        else { r.batRound = null; r.ghoulBatAt = LK.state.simT + LK.RAT.ghoulCooldown; ratRetreat(r, th); }   // hit and run, back after the cooldown
+      }
+      else { LK.thiefSpotted(th, r); flee(r); }        // a thief: the alarm, and the rat is gone
     }
   }
   LK.whacks = LK.whacks.filter(r => r.whack && !r.whack.done);

@@ -11,6 +11,21 @@ LK.ser = {
     }
     return JSON.stringify(v);
   },
+  // like obj, but null stays (in a map's own furniture / items blocks null = removed on that map, core.js LK.mergeData)
+  objN(v) {
+    if (Array.isArray(v)) return '[' + v.map(x => LK.ser.objN(x)).join(', ') + ']';
+    if (v && typeof v === 'object') {
+      const keys = Object.keys(v).filter(k => v[k] !== undefined && k !== 'ownName');
+      return '{ ' + keys.map(k => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)) + ': ' + LK.ser.objN(v[k])).join(', ') + ' }';
+    }
+    return v === null ? 'null' : JSON.stringify(v);
+  },
+  // a map's own block (furniture / ingredients / goods), one item per line, inside the map literal
+  block(name, tbl) {
+    const keys = Object.keys(tbl || {});
+    if (!keys.length) return '';
+    return '  ' + name + ': {\n' + keys.map(k => '    ' + (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)) + ': ' + LK.ser.objN(tbl[k])).join(',\n') + '\n  },\n';
+  },
   table(name, tbl) {
     return name + ' = {\n' + Object.keys(tbl).map(k => '  ' + (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k)) + ': ' + LK.ser.obj(tbl[k])).join(',\n') + '\n};\n';
   },
@@ -21,7 +36,8 @@ LK.ser = {
       '// anchor: auto|tile|bottom, scale (bottom-anchored), big (tile-anchored), dx/dy: pixel offsets, icon: item icon overlay,\n' +
       '// light: light radius in tiles, speed: cooking speed, vendor: merchant vendor skill needed, nosell: world decoration only,\n' +
       '// placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead. tag rent: a tent guests can rent when it stands outside the bar, rentQuality: how good it is (1 = rental tent; price and appeal, js/tents.js). tag ratAltar: js/rats.js. tag dropBox: a box of dropped goods (js/boxes.js).\n' +
-      '// produce: makes things over time, actions: special actions (gather...) - js/produce.js. harvest: chopped / broken with a tool - js/harvest.js.\n' +
+      '// produce: makes things over time (staff: maintenance collects it), actions: special actions (gather...) - js/produce.js. still: a station that makes drinks from ingredients (recipes: { id: { in, out, time s } }) - js/stills.js.\n' +
+      '// harvest: { tool: chop|break|hand, work: s, yield: { goods or ingredient: [min, max] }, after: remove|regrow|respawn, leaves: furniture left behind, hours: regrow / respawn time, hide: unseen while regrowing, staff: staff pick it too (hand) } - js/harvest.js (editor: Harvesting).\n' +
       '// craft: own crafting recipe - js/craft.js.\n' +
       LK.ser.table('LK.FURNITURE', furn);
   },
@@ -55,7 +71,11 @@ LK.ser = {
       '//  doors / windows: { x, y, side }  side = N | W (S/E also accepted)\n' +
       '//  edgeOverride: { "x,y,N|W": "wall" | "none" | "door" | "window" | a wall piece sprite, e.g. "stoneWallArchway" (LK.WALL_PIECES) }\n' +
       '//  objects: { type (data/furniture.js), x, y, rot (0-3) }\n' +
-      '//  route: road rows that travellers walk along (west <-> east)\n' +
+      '//  road (optional, same size as ground): # road tile   . no road - NPCs travel along the road and leave it only where it pays\n' +
+      '//  gates: { x, y, type }  type = entry | exit | both - where NPCs come onto the map and leave it (they leave by the nearest exit)\n' +
+      '//  (older maps: route = road rows, with entry / exit points at both ends of each)\n' +
+      '//  furniture / ingredients / goods (optional): this map\'s own items over the default data files - a new key adds one,\n' +
+      '//    an existing key changes only the fields it names (field: null removes the field), key: null removes the item here\n' +
       '// =====================================================================\n' +
       'LK.MAPS = LK.MAPS || {};\n' +
       'LK.MAPS[' + JSON.stringify(id) + '] = {\n' +
@@ -67,7 +87,10 @@ LK.ser = {
       '  windows: [' + list(windows) + '],\n' +
       '  edgeOverride: ' + LK.ser.obj(eo) + ',\n' +
       '  objects: [' + list((def.objects || []).map(o => ({ type: o.type, x: o.x, y: o.y, rot: o.rot || undefined }))) + '],\n' +
-      '  route: ' + LK.ser.obj(def.route) + ',\n' +
+      LK.ser.block('furniture', def.furniture) + LK.ser.block('ingredients', def.ingredients) + LK.ser.block('goods', def.goods) +
+      (def.road ? '  road: [\n' + rows(def.road) + '\n  ],\n' : '') +
+      (def.gates ? '  gates: [' + list(def.gates) + '],\n' : '') +
+      (!def.road && def.route ? '  route: ' + LK.ser.obj(def.route) + ',\n' : '') +
       '  playerStart: ' + LK.ser.obj(def.playerStart) + ',\n' +
       '  merchantSpot: ' + LK.ser.obj(def.merchantSpot) + '\n' +
       '};\n';
@@ -82,18 +105,88 @@ LK.ser = {
   }
 };
 
-// read a map from text: either a maps/*.js file (LK.MAPS['id'] = {...}) or plain JSON
+// a JavaScript object / array literal read as DATA - never run: strings ('…' "…"), numbers, true / false / null /
+// undefined, [ … ], { key: … } (bare, quoted or numeric keys), trailing commas, // and /* */ comments.
+// Anything else (a call, a variable, a function…) is an error. Returns [value, index after it].
+LK.parseLiteral = function (src, i) {
+  i = i || 0;
+  const err = m => { throw new Error(m + ' at character ' + i); };
+  const ws = () => {
+    for (;;) {
+      while (i < src.length && /\s/.test(src[i])) i++;
+      if (src.startsWith('//', i)) { const e = src.indexOf('\n', i); i = e < 0 ? src.length : e + 1; }
+      else if (src.startsWith('/*', i)) { const e = src.indexOf('*/', i + 2); if (e < 0) err('unclosed comment'); i = e + 2; }
+      else return;
+    }
+  };
+  const str = () => {
+    const q = src[i++]; let out = '';
+    while (i < src.length && src[i] !== q) {
+      if (src[i] === '\n') err('line break in a string');
+      if (src[i] === '\\') {
+        const c = src[++i];
+        if (c === 'u') { const h = src.substr(i + 1, 4); if (!/^[0-9a-fA-F]{4}$/.test(h)) err('bad \\u escape'); out += String.fromCharCode(parseInt(h, 16)); i += 5; continue; }
+        out += { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' }[c] != null ? { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0' }[c] : c; i++; continue;
+      }
+      out += src[i++];
+    }
+    if (src[i] !== q) err('unclosed string');
+    i++; return out;
+  };
+  const val = () => {
+    ws();
+    const c = src[i];
+    if (c === '{') {
+      i++; const o = {};
+      for (;;) {
+        ws();
+        if (src[i] === '}') { i++; return o; }
+        let k;
+        if (src[i] === '"' || src[i] === "'") k = str();
+        else { const m = /^[A-Za-z_$][\w$]*|^\d+/.exec(src.slice(i, i + 200)); if (!m) err('bad key'); k = m[0]; i += k.length; }
+        if (k === '__proto__') err('bad key');
+        ws(); if (src[i] !== ':') err('":" expected'); i++;
+        o[k] = val(); ws();
+        if (src[i] === ',') { i++; continue; }
+        if (src[i] === '}') { i++; return o; }
+        err('"," or "}" expected');
+      }
+    }
+    if (c === '[') {
+      i++; const a = [];
+      for (;;) {
+        ws();
+        if (src[i] === ']') { i++; return a; }
+        a.push(val()); ws();
+        if (src[i] === ',') { i++; continue; }
+        if (src[i] === ']') { i++; return a; }
+        err('"," or "]" expected');
+      }
+    }
+    if (c === '"' || c === "'") return str();
+    const num = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(src.slice(i, i + 40));
+    if (num) { i += num[0].length; return +num[0]; }
+    for (const [w, v] of [['true', true], ['false', false], ['null', null], ['undefined', undefined]])
+      if (src.startsWith(w, i) && !/[\w$]/.test(src[i + w.length] || '')) { i += w.length; return v; }
+    err('only data is allowed in a map file');
+  };
+  const v = val();
+  return [v, i];
+};
+// read a map from text: either a maps/*.js file (LK.MAPS['id'] = {...}) or plain JSON. The text is only READ as
+// data (LK.parseLiteral) - a map file can't run code.
 LK.parseMapText = function (txt) {
   let def = null;
-  if (/LK\.MAPS\s*\[/.test(txt)) {
-    const sandbox = { MAPS: {} };
-    // the file only assigns object literals; evaluate it against a throw-away LK
-    new Function('LK', txt)(sandbox);
-    const ids = Object.keys(sandbox.MAPS);
-    if (!ids.length) throw new Error('no LK.MAPS[...] entry found');
-    def = sandbox.MAPS[ids[0]]; def._id = ids[0];
+  const m = /LK\.MAPS\s*\[\s*(['"])([^'"]*)\1\s*\]\s*=\s*/.exec(txt);
+  if (m) {
+    const [v, end] = LK.parseLiteral(txt, m.index + m[0].length);
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('the map is not an object');
+    if (/\S/.test(txt.slice(end).replace(/^\s*;/, '').replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ''))) throw new Error('unexpected text after the map');
+    def = v; def._id = m[2];
+  } else if (/LK\.MAPS/.test(txt.replace(/\/\/[^\n]*/g, '').replace(/LK\.MAPS\s*=\s*LK\.MAPS\s*\|\|\s*\{\}\s*;?/, ''))) {
+    throw new Error('no LK.MAPS["id"] = { … } entry found');
   } else def = JSON.parse(txt.replace(/^[^{]*/, '').replace(/;?\s*$/, ''));
-  if (!def.ground || !def.rooms) throw new Error('missing ground/rooms');
+  if (!def || !Array.isArray(def.ground) || !Array.isArray(def.rooms)) throw new Error('missing ground/rooms');
   return def;
 };
 

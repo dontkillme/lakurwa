@@ -57,7 +57,7 @@ LK.tenantActive = c => !!(c && c.tenant && !c.tenant.ending && c.tenant.tent.ren
 // chance rentChance × its appeal (a new rental tent: 30 %, a patched one at most 18 %, less when damaged / dirty)
 LK.maybeRentTent = function (c) {
   const S = LK.state, T = LK.TENT;
-  if (c.thief || c.tenant) return false;
+  if (c.thief || c.tenant || c.ghoul === 'feral') return false;   // a feral ghoul only pretends to be a guest
   const max = c.budget * LK.GUEST_BUDGET.maxRatio;
   const cands = LK.rentTents(true).filter(o => !o.rent && LK.tentAppeal(o) > 0 && LK.tentPrice(o) / LK.tentFair(o) <= max)
     .map(o => ({ o, a: LK.tentAppeal(o) + Math.random() * 0.05 })).sort((p, q) => q.a - p.a);

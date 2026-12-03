@@ -58,6 +58,38 @@ LK.furnSprite = (d, rot) => {
   return d.sprite + (dir ? '_' + dir : '');
 };
 
+// ---------- pre-scaled sprites (render performance) ----------
+// Drawing a big image smaller (Kenney sprites 256×512 at 0.4–0.7×, character frames) makes the browser filter it
+// on every frame - the most expensive part of a frame. LK.blit keeps a copy of each sprite already scaled to the
+// size it is drawn at and draws that 1:1 at whole pixels. Only on the map canvas (SCALE_CACHE.ctx, set by
+// LK.Render.init) and only while the zoom stands still (LK.scaleCacheFrame, every frame): while zooming, building
+// copies for every step would cost more than it saves. At most `max` copies; a new zoom starts over.
+LK.SCALE_CACHE = { on: true, max: 3000, settle: 250, ctx: null, z: null, zAt: 0, stable: false, n: 0, maps: new WeakMap() };
+LK.clearScaleCache = () => { const C = LK.SCALE_CACHE; C.maps = new WeakMap(); C.n = 0; };
+LK.scaleCacheFrame = function (z) {
+  const C = LK.SCALE_CACHE, now = Date.now();
+  if (z !== C.z) { C.z = z; C.zAt = now; C.stable = false; LK.clearScaleCache(); }
+  else C.stable = now - C.zAt >= C.settle;
+};
+// drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh) through the cache
+LK.blit = function (ctx, im, sx, sy, sw, sh, dx, dy, dw, dh) {
+  const C = LK.SCALE_CACHE;
+  const W = Math.round(dw), H = Math.round(dh);
+  if (!C.on || ctx !== C.ctx || !C.stable || W < 1 || H < 1 || W * H > 1e6) return ctx.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh);
+  let m = C.maps.get(im);
+  if (!m) { m = new Map(); C.maps.set(im, m); }
+  const k = sx + ',' + sy + ',' + sw + ',' + sh + ',' + W + ',' + H;
+  let cv = m.get(k);
+  if (!cv) {
+    if (C.n >= C.max) { LK.clearScaleCache(); m = new Map(); C.maps.set(im, m); }
+    cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high';
+    g.drawImage(im, sx, sy, sw, sh, 0, 0, W, H);
+    m.set(k, cv); C.n++;
+  }
+  ctx.drawImage(cv, Math.round(dx), Math.round(dy));
+};
+
 // Draw an isometric sprite whose footprint centre is at screen (sx,sy).
 // anchor 'tile': 256x512 Kenney layout, tile centre at (128,437), scaled 0.5 * big
 // anchor 'bottom': bottom-centre of the image sits on the tile centre (+dy), scaled by `scale`
@@ -74,17 +106,17 @@ LK.drawIso = function (ctx, name, sx, sy, z, opt) {
   if (anchor === 'point') {
     // sliced sprites (data/sprites.js ax/ay/scale): pixel (ax,ay) sits on the tile centre
     const s = z * ((e && e.scale) || 1) * (opt.big || 1);
-    ctx.drawImage(im, sx - (e ? e.ax : im.width / 2) * s + dx, sy - (e ? e.ay : im.height) * s + dy, im.width * s, im.height * s);
+    LK.blit(ctx, im, 0, 0, im.width, im.height, sx - (e ? e.ax : im.width / 2) * s + dx, sy - (e ? e.ay : im.height) * s + dy, im.width * s, im.height * s);
   } else if (anchor === 'tile') {
     const s = 0.5 * z * (opt.big || 1);
     // draw only the visible part of the mostly empty 256x512 image (bounding box from data/sprites.js)
     const bb = e && e.bb && e.bb[name.length > e_base_len(name) ? name.slice(e_base_len(name) + 1) : ''];
-    if (bb) ctx.drawImage(im, bb[0], bb[1], bb[2], bb[3], sx + (bb[0] - 128) * s + dx, sy + (bb[1] - 437) * s + dy, bb[2] * s, bb[3] * s);
-    else ctx.drawImage(im, sx - 128 * s + dx, sy - 437 * s + dy, 256 * s, 512 * s);
+    if (bb) LK.blit(ctx, im, bb[0], bb[1], bb[2], bb[3], sx + (bb[0] - 128) * s + dx, sy + (bb[1] - 437) * s + dy, bb[2] * s, bb[3] * s);
+    else LK.blit(ctx, im, 0, 0, 256, 512, sx - 128 * s + dx, sy - 437 * s + dy, 256 * s, 512 * s);
   } else {
     const s = (opt.scale || 1.15) * z;
     const w = im.width * s, h = im.height * s;
-    ctx.drawImage(im, sx - w / 2 + dx, sy + (opt.dy == null ? 14 : opt.dy) * z - h, w, h);
+    LK.blit(ctx, im, 0, 0, im.width, im.height, sx - w / 2 + dx, sy + (opt.dy == null ? 14 : opt.dy) * z - h, w, h);
   }
 };
 // Furniture may consist of several sprites: `parts: [{ sprite, dx, dy, tx, ty, block }]`.
@@ -116,7 +148,12 @@ LK.SHEETS = {
   femaleAdventurer: 'characters/character_femaleAdventurer_sheetHD.png',
   malePerson: 'characters/character_malePerson_sheetHD.png',
   femalePerson: 'characters/character_femalePerson_sheetHD.png',
-  soldier: 'characters/character_soldier_sheetHD.png'   // Order of the Holy Flame (tools/make_soldier_sheet.py)
+  soldier: 'characters/character_soldier_sheetHD.png',  // Order of the Holy Flame (tools/make_soldier_sheet.py)
+  // ghouls (js/ghouls.js, tools/make_ghoul_sheet.py): the feral sheets differ only by faintly amber eyes
+  ghoulMale: 'characters/character_ghoulMale_sheetHD.png',
+  ghoulFemale: 'characters/character_ghoulFemale_sheetHD.png',
+  ghoulMaleFeral: 'characters/character_ghoulMaleFeral_sheetHD.png',
+  ghoulFemaleFeral: 'characters/character_ghoulFemaleFeral_sheetHD.png'
 };
 LK.tinted = {};
 // returns a canvas/img with hue shift; built once per (sheet,hue)
@@ -141,11 +178,11 @@ LK.drawChar = function (ctx, sheet, hue, frame, sx, sy, z, flip, rot, alpha) {
   const fx = (i % 9) * 192, fy = Math.floor(i / 9) * 256;
   const s = 0.36 * z;
   ctx.save();
-  ctx.translate(sx, sy);
+  ctx.translate(Math.round(sx), Math.round(sy));                // whole pixels: the pre-scaled frame is copied 1:1 (LK.blit)
   if (alpha != null) ctx.globalAlpha = alpha;
   if (rot) ctx.rotate(rot);
   if (flip) ctx.scale(-1, 1);
-  ctx.drawImage(im, fx, fy, 192, 256, -96 * s, -250 * s, 192 * s, 256 * s);
+  LK.blit(ctx, im, fx, fy, 192, 256, -96 * s, -250 * s, 192 * s, 256 * s);
   ctx.restore();
 };
 
@@ -168,7 +205,7 @@ LK.ICON_ALIAS = { aid: 'i102', beer: 'i008', money: 'i158', wine: 'i127', bowl: 
 LK.iconRect = key => LK.ICON_ATLAS && LK.ICON_ATLAS[LK.ICON_ALIAS[key] || key];
 LK.ICON_SHEET = 'items/genericItems_spritesheet_colored.png';
 // icons that are single image files (not on the sheet): key -> [path under gfx/, width, height]
-LK.ICON_FILES = { axe: ['items/icon_axe.png', 112, 127], sledgehammer: ['items/icon_sledgehammer.png', 122, 169] };
+LK.ICON_FILES = { axe: ['items/icon_axe.png', 112, 127], sledgehammer: ['items/icon_sledgehammer.png', 122, 169], fruits: ['items/icon_fruits.png', 106, 97] };
 LK.iconKnown = key => !!(LK.ICON_FILES[key] || LK.iconRect(key));
 LK.drawIcon = function (ctx, key, sx, sy, size) {
   const f = LK.ICON_FILES[key];
@@ -176,14 +213,14 @@ LK.drawIcon = function (ctx, key, sx, sy, size) {
     const fi = LK.img(f[0]);
     if (!fi || !fi.complete || !fi.naturalWidth) return;
     const fs = size / Math.max(f[1], f[2]);
-    ctx.drawImage(fi, sx - f[1] * fs / 2, sy - f[2] * fs, f[1] * fs, f[2] * fs);
+    LK.blit(ctx, fi, 0, 0, fi.naturalWidth, fi.naturalHeight, sx - f[1] * fs / 2, sy - f[2] * fs, f[1] * fs, f[2] * fs);
     return;
   }
   const im = LK.img(LK.ICON_SHEET);
   const r = LK.iconRect(key);
   if (!im || !r) return;
   const s = size / Math.max(r[2], r[3]);
-  ctx.drawImage(im, r[0], r[1], r[2], r[3], sx - r[2] * s / 2, sy - r[3] * s, r[2] * s, r[3] * s);
+  LK.blit(ctx, im, r[0], r[1], r[2], r[3], sx - r[2] * s / 2, sy - r[3] * s, r[2] * s, r[3] * s);
 };
 // HTML version (CSS sprite) for panels
 // small picture of a furniture piece in a <canvas> (UI tables): the opaque part of its main sprite
@@ -235,6 +272,41 @@ LK.applyMods = function () {
   if (m.images) for (const [path, url] of Object.entries(m.images)) { const im = new Image(); im.src = url; LK.images[path] = im; }
   return true;
 };
+// ---------- per-map furniture and items ----------
+// data/furniture.js and data/items.js hold the DEFAULT lists. A map may change them for itself with its own blocks
+// (in the map file): furniture / ingredients / goods = { key: entry | null }:
+//   a new key adds an item, an existing key changes only the fields it names (a field set to null is removed),
+//   null removes the item on that map. A map without blocks uses the default lists.
+// LK.useMapData(def) makes LK.FURNITURE / LK.INGREDIENTS / LK.GOODS the merged lists (new game, loading a save -
+// the saved map carries its blocks - , the New game previews, the editor's map scope).
+LK.DATA_KINDS = { furniture: 'FURNITURE', ingredients: 'INGREDIENTS', goods: 'GOODS' };
+LK.DATA_BASE = null;      // the default lists, captured on first use (after the editor's test data, LK.applyMods)
+LK.dataBase = () => LK.DATA_BASE || (LK.DATA_BASE = { furniture: LK.FURNITURE, ingredients: LK.INGREDIENTS, goods: LK.GOODS });
+LK.mergeData = function (base, over) {
+  if (!over || !Object.keys(over).length) return base;
+  const out = Object.assign({}, base);
+  for (const [k, v] of Object.entries(over)) {
+    if (v === null) { delete out[k]; continue; }
+    if (!v || typeof v !== 'object') continue;
+    const e = out[k] ? Object.assign({}, out[k]) : {};
+    for (const [f, fv] of Object.entries(v)) { if (fv === null) delete e[f]; else e[f] = JSON.parse(JSON.stringify(fv)); }
+    if (v.name != null || !base[k]) e.ownName = true;          // the map's own name wins over the language files (i18n.js)
+    out[k] = e;
+  }
+  return out;
+};
+LK.useMapData = function (def) {
+  const B = LK.dataBase();
+  for (const [kind, name] of Object.entries(LK.DATA_KINDS)) LK[name] = LK.mergeData(B[kind], def && def[kind]);
+  LK.mapData = def && (def.furniture || def.ingredients || def.goods) ? { furniture: def.furniture, ingredients: def.ingredients, goods: def.goods } : null;
+  LK.finalizeData();
+};
+// run fn with map def's lists active, then put the current ones back (New game previews)
+LK.withMapData = function (def, fn) {
+  const keep = { F: LK.FURNITURE, I: LK.INGREDIENTS, G: LK.GOODS, m: LK.mapData };
+  LK.useMapData(def);
+  try { return fn(); } finally { LK.FURNITURE = keep.F; LK.INGREDIENTS = keep.I; LK.GOODS = keep.G; LK.mapData = keep.m; LK.finalizeData(); }
+};
 // derived tables
 LK.finalizeData = function () {
   const types = kind => [...new Set(Object.values(LK.INGREDIENTS).filter(d => d.kind === kind).map(d => d.type))];
@@ -245,14 +317,17 @@ LK.finalizeData = function () {
 // ---------- isometric camera ----------
 LK.cam = { x: 0, y: 0, z: 0.8 };
 // tile coords (continuous, tile centre = x+0.5) -> screen
+// The view is offset by whole pixels only (the camera itself glides smoothly): the cached ground chunks and the
+// pre-scaled sprites (LK.blit) then land on whole pixels and the browser does not filter them every frame.
+LK.viewOffset = () => [Math.round(LK.view.w / 2 - LK.cam.x), Math.round(LK.view.h / 2 - LK.cam.y)];
 LK.toScreen = function (tx, ty) {
-  const z = LK.cam.z;
-  return [(tx - ty) * LK.TW / 2 * z - LK.cam.x + LK.view.w / 2, (tx + ty) * LK.TH / 2 * z - LK.cam.y + LK.view.h / 2];
+  const z = LK.cam.z, [ox, oy] = LK.viewOffset();
+  return [(tx - ty) * LK.TW / 2 * z + ox, (tx + ty) * LK.TH / 2 * z + oy];
 };
 LK.toTile = function (sx, sy) {
-  const z = LK.cam.z;
-  const a = (sx + LK.cam.x - LK.view.w / 2) / (LK.TW / 2 * z);
-  const b = (sy + LK.cam.y - LK.view.h / 2) / (LK.TH / 2 * z);
+  const z = LK.cam.z, [ox, oy] = LK.viewOffset();
+  const a = (sx - ox) / (LK.TW / 2 * z);
+  const b = (sy - oy) / (LK.TH / 2 * z);
   return [(a + b) / 2, (b - a) / 2];
 };
 LK.centerOn = function (tx, ty) {

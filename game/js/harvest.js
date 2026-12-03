@@ -1,8 +1,14 @@
 // La Kurwa - harvesting with tools (the owner, E): the tool is the weapon he carries (Stats → weapon).
 //   axe (tool 'chop')                     trees, stumps, fences, boats → wood (+ metal scrap from fences / boats)
 //   pickaxe, sledgehammer (tool 'break')  rocks, stalagmites, walls outside the bar (ruins) → building materials
-// Furniture data (data/furniture.js): actions: ['chop'] | ['break'] plus
-//   harvest: { tool: 'chop' | 'break', work: base seconds, yield: { goodsKey: [lo, hi] }, leaves: furniture key left behind (a tree → stump) }
+//   axe on a wild cactus (action 'cutJuice')  cactus juice; the cactus stays and grows juice again (produce.js: regrow)
+// Furniture data (data/furniture.js, editor: Furniture tab → Harvesting): actions: ['chop'] | ['break'] | ['pick'] plus
+//   harvest: { tool: 'chop' (axe) | 'break' (pickaxe / sledgehammer) | 'hand' (no tool, action 'pick'),
+//              work: base seconds, yield: { key: [lo, hi] } - goods (wood, scrap…) or ingredients (cactus juice, mushrooms…),
+//              after: 'remove' (default: gone, `leaves` stays in its place) | 'regrow' (stays, harvestable again `hours` later;
+//                     `hide`: not drawn meanwhile) | 'respawn' (gone - `leaves` meanwhile - and the same thing is back `hours` later),
+//              leaves: furniture key left behind (a tree → stump), hours: regrow / respawn time in game hours,
+//              staff: maintenance staff do it too (only 'hand' - with tools only the owner harvests) }
 // Goods data (data/items.js): tool: 'chop' | 'break', toolSpeed (1 = normal; the sledgehammer is faster).
 // What comes out is carried into the storage like bought goods. The bar's own walls are never broken here
 // (build mode does that). Staff don't harvest (they would clear the whole map).
@@ -21,17 +27,24 @@ LK.toolSpeed = c => (c && c.weapon && LK.GOODS[c.weapon] && LK.GOODS[c.weapon].t
 LK.toolNames = tool => Object.keys(LK.GOODS).filter(k => LK.GOODS[k].tool === tool).map(k => LK.goodName(k)).join(LK.t('word.or'));
 // seconds: strength and fighting skill (handling a heavy tool) and the tool's own speed
 LK.harvestTime = (base, c) => base / (c.speedFactor('fighting') * (0.7 + (c.str || 5) * 0.06) * LK.toolSpeed(c));
+// the action key for a harvest tool, and the after-harvest mode (default 'remove')
+LK.HARVEST_ACTIONS = { chop: 'chop', break: 'break', hand: 'pick' };
+LK.harvestAction = h => LK.HARVEST_ACTIONS[(h && h.tool) || 'chop'];
+LK.harvestAfter = h => (h && (h.after === 'regrow' || h.after === 'respawn') ? h.after : 'remove');
+// yields: goods or ingredients (keys never clash, see the data test)
+LK.yieldCat = k => (LK.GOODS[k] ? 'goods' : LK.INGREDIENTS[k] ? 'stock' : null);
+LK.yieldName = k => (LK.GOODS[k] ? LK.goodName(k) : LK.ingName(k));
 LK.rollYield = function (y) {
   const out = {};
-  for (const [k, [lo, hi]] of Object.entries(y || {})) { const n = LK.rint(lo, hi); if (n > 0 && LK.GOODS[k]) out[k] = n; }
+  for (const [k, [lo, hi]] of Object.entries(y || {})) { const n = LK.rint(lo, hi); if (n > 0 && LK.yieldCat(k)) out[k] = n; }
   return out;
 };
-LK.yieldText = out => Object.entries(out).map(([k, n]) => n + ' × ' + LK.goodName(k)).join(', ');
+LK.yieldText = out => Object.entries(out).map(([k, n]) => n + ' × ' + LK.yieldName(k)).join(', ');
 // put harvested goods into c's hands (carried into the storage when he walks in)
 LK.giveHarvest = function (c, out, from) {
   if (!Object.keys(out).length) { c.say(LK.t('say.harvestNothing'), 1.5); return; }
   c.cargo = c.cargo || LK.emptyCargo();
-  for (const [k, n] of Object.entries(out)) c.cargo.goods[k] = (c.cargo.goods[k] || 0) + n;
+  for (const [k, n] of Object.entries(out)) { const cat = LK.yieldCat(k); c.cargo[cat][k] = (c.cargo[cat][k] || 0) + n; }
   c.load = LK.cargoLoad(c.cargo);
   c.say('+' + LK.yieldText(out), 2);
   LK.log(LK.t('log.harvested', { who: c.name, what: LK.yieldText(out), name: from }), 'good');
@@ -46,25 +59,68 @@ LK.replaceObject = function (o, type) {
   return type && LK.FURNITURE[type] ? w.addObject(type, o.x, o.y, o.rot, true) : null;
 };
 
+// grows back (after 'regrow'): not harvestable until o.regrowAt (game time)
+LK.regrowing = o => o.regrowAt != null && LK.state.time < o.regrowAt;
+
 // ---------- actions on objects (produce.js runs them: job 'objAction') ----------
-for (const tool of ['chop', 'break']) {
-  LK.OBJ_ACTIONS[tool] = {
-    staff: false,
-    label: o => LK.t('act.' + tool, { name: LK.furnName(o.type) }),
+// 'chop' (axe), 'break' (pickaxe / sledgehammer), 'pick' (by hand) - the furniture's `harvest` says what comes out and what happens after
+for (const [tool, act] of Object.entries(LK.HARVEST_ACTIONS)) {
+  LK.OBJ_ACTIONS[act] = {
+    staff: tool === 'hand',                                    // with a tool only the owner; by hand staff may (harvest.staff)
+    tool: tool === 'hand' ? null : tool,                       // LK.idleObjSay: "I need: Axe"
+    label: o => LK.t('act.' + act, { name: LK.furnName(o.type) }),
     can(o, c) {
       const h = (LK.FURNITURE[o.type] || {}).harvest;
-      return !!h && h.tool === tool && o.built && LK.toolOf(c) === tool && !LK.state.world.isBar(o.x, o.y);
+      if (!h || ((h.tool || 'chop') !== tool) || !o.built || LK.state.world.isBar(o.x, o.y) || LK.regrowing(o)) return false;
+      if (tool === 'hand') return c.kind === 'player' || !!h.staff;
+      return LK.toolOf(c) === tool;
     },
-    time: (o, c) => LK.harvestTime(LK.FURNITURE[o.type].harvest.work || 6, c),
-    run(o, c) {
-      const h = LK.FURNITURE[o.type].harvest, name = LK.furnName(o.type);
-      LK.replaceObject(o, h.leaves);
-      LK.giveHarvest(c, LK.rollYield(h.yield), name);
-      c.gainXp('fighting', 0.1);
-      return true;
-    }
+    time: (o, c) => { const w = LK.FURNITURE[o.type].harvest.work || 6; return tool === 'hand' ? w : LK.harvestTime(w, c); },
+    run(o, c) { return LK.doHarvest(o, c); }
   };
 }
+// harvest object o (character c): what comes out goes into c's hands; then removed / grows back / comes back later
+LK.doHarvest = function (o, c) {
+  const S = LK.state, h = LK.FURNITURE[o.type].harvest, name = LK.furnName(o.type), after = LK.harvestAfter(h);
+  const hours = Math.max(0, +h.hours || 0);
+  if (after === 'regrow') o.regrowAt = S.time + hours * 60;
+  else {
+    if (after === 'respawn') (S.respawns = S.respawns || []).push({ type: o.type, x: o.x, y: o.y, rot: o.rot || 0, at: S.time + hours * 60, leaves: h.leaves || null });
+    LK.replaceObject(o, h.leaves);
+  }
+  LK.giveHarvest(c, LK.rollYield(h.yield), name);
+  if (h.tool !== 'hand') c.gainXp('fighting', 0.1);
+  return true;
+};
+// things that come back (after 'respawn'): checked once a game minute (main.js). The spot must be free or hold only
+// what was left behind; something else built there = it doesn't come back; someone standing there = a minute later.
+LK.respawnUpdate = function () {
+  const S = LK.state, w = S.world, list = S.respawns;
+  if (!list || !list.length) return;
+  S.respawns = list.filter(r => {
+    if (S.time < r.at) return true;
+    if (!LK.FURNITURE[r.type]) return false;
+    const cur = w.objAt(r.x, r.y);
+    if (cur && cur.type !== r.leaves) return false;
+    if (LK.FURNITURE[r.type].block && S.chars.some(c => c.kind !== 'gone' && c.tx === r.x && c.ty === r.y)) return true;
+    if (cur) LK.replaceObject(cur, r.type); else w.addObject(r.type, r.x, r.y, r.rot, true);
+    const o = w.objAt(r.x, r.y); if (o) o.rot = r.rot;
+    return false;
+  });
+};
+// a wild cactus (furniture with produce + actions ['cutJuice']): cut the juice out with the axe - the cactus stays,
+// the juice grows back (produce: regrow). Only the owner (staff don't harvest); `tool` tells LK.idleObjSay what is missing.
+LK.OBJ_ACTIONS.cutJuice = {
+  staff: false, tool: 'chop', work: 4,
+  label(o) { const p = LK.FURNITURE[o.type].produce; return LK.t('act.cutJuice', { n: Math.floor(o.prod || 0), unit: LK.prodUnit(p), name: LK.furnName(o.type) }); },
+  can: (o, c) => o.built && (o.prod || 0) >= 1 && LK.toolOf(c) === 'chop' && !LK.state.world.isBar(o.x, o.y),
+  time: (o, c) => LK.harvestTime(LK.OBJ_ACTIONS.cutJuice.work, c),
+  run(o, c) {
+    if (!LK.OBJ_ACTIONS.gather.run(o, c)) return false;           // into his hands, regrow timer (produce.js)
+    c.gainXp('fighting', 0.1);
+    return true;
+  }
+};
 LK.OBJ_ACTIONS.pullAxe = {
   staff: false, work: LK.HARVEST.pullAxeWork,
   label: () => LK.t('act.pullAxe'),

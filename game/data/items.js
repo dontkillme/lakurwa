@@ -12,6 +12,7 @@ LK.INGREDIENTS = {
   water: { name: "Clean water", kind: "drink", type: "water", price: 2, unit: "litre", icon: "i106" },
   cactus: { name: "Cactus juice", kind: "drink", type: "juice", price: 8, unit: "litre", icon: "i015" },
   milk: { name: "Mutant milk", kind: "drink", type: "dairy", price: 5, unit: "litre", icon: "i013" },
+  fruits: { name: "Fruits", kind: "food", type: "fruit", price: 4, unit: "kg", icon: "fruits" },
   potatoes: { name: "Potatoes 1kg", kind: "food", type: "veg", price: 3, unit: "kg", icon: "i128" },
   cabbage: { name: "Cabbage", kind: "food", type: "veg", price: 3, unit: "head", icon: "i128" },
   mushrooms: { name: "Glow mushrooms", kind: "food", type: "veg", price: 7, unit: "kg", icon: "i128" },

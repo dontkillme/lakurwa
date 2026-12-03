@@ -302,16 +302,17 @@ LK.callArrest = function (thief, caller) {
   if (!LK.canCallOrder(thief)) return false;
   thief.thief.arrest = true; thief.tied = true;
   const names = LK.ORDER_MEMBERS.slice().sort(() => Math.random() - 0.5);
-  const fromE = thief.tx > w.W / 2;
+  const gate = w.nearestGate('entry', thief.x, thief.y) || LK.entryGate();   // the brothers come by the entry nearest the thief
   const members = [0, 1].map(i => {
     const m = new LK.Char('order', { name: LK.t('name.brother', { name: names[i] }), sheet: 'soldier', hue: 0, female: false,
-      x: fromE ? w.W - 1 : 0, y: w.route[0] + i % 2, str: 9, sta: 9, int: 6, skills: { fighting: 80 } });
+      x: gate.x, y: gate.y, str: 9, sta: 9, int: 6, skills: { fighting: 80 } });
     m.invulnerable = true; m.recalc(); m.hp = m.maxHp;
+    LK.placeAtGate(m, gate, i);
     S.chars.push(m);
     return m;
   });
   S.arrests = S.arrests || [];
-  S.arrests.push({ thief, caller, members, state: 'come', t: 0, exitX: fromE ? w.W - 1 : 0 });
+  S.arrests.push({ thief, caller, members, state: 'come', t: 0 });
   caller.say(LK.t('say.callOrder'), 2.5);
   LK.log(LK.t('log.arrestCalled', { name: caller.name, thief: thief.name, order: LK.t('order.name') }), 'warn');
   return true;
@@ -337,15 +338,15 @@ function updateArrest(A, dt) {
       lead.say(LK.t('say.arrest'), 3);
       LK.log(LK.t(items ? 'log.arrestedLoot' : 'log.arrested', { thief: th.name, items, reward: LK.THIEF.reward }), 'good');
       A.state = 'leave'; A.t = 0;
-      for (const m of A.members) m.goTo(A.exitX, w.route[0]) || m.goTo(w.W - 1 - A.exitX, w.route[0]);
+      for (const m of A.members) { LK.leaveByNearest(m); m.goExit(); }   // off by the nearest exit
     }
   } else if (A.state === 'leave') {
-    for (const m of A.members) if (!m.path.length && !m.hostile && (m.tx <= 0 || m.tx >= w.W - 1)) m.atEdge = true;
+    for (const m of A.members) if (!m.path.length && !m.hostile && LK.atExit(m)) m.atEdge = true;
     if (A.members.every(m => m.atEdge) || A.t > 90) {
       th.kind = 'gone'; th.dragBy = null; lead.dragging = null;
       for (const m of A.members) m.kind = 'gone';
       A.done = true;
-    } else for (const m of A.members) if (!m.path.length && !m.atEdge && !m.hostile) m.goTo(A.exitX, w.route[0]);
+    } else for (const m of A.members) if (!m.path.length && !m.atEdge && !m.hostile) { if (m.exitX == null) LK.leaveByNearest(m); m.goExit(); }
   }
 }
 

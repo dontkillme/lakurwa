@@ -8,12 +8,14 @@ const pmark = (() => { let t = 0, ph = null; return name => { if (!LK.perf) retu
 LK.GROUND_OVERLAP = { big: 1.03 };
 LK.DIRS4 = ['E', 'N', 'S', 'W'];
 
+LK.NIGHT_RES = 1;        // resolution of the night layer relative to the screen (0.5 measured no faster: scaling it back up costs as much)
 LK.Render = {
   // opt.fitParent: size the canvas to its parent element instead of the window (editor)
   init(canvas, opt) {
     this.cv = canvas;
     this.opt = opt || {};
     this.ctx = canvas.getContext('2d');
+    LK.SCALE_CACHE.ctx = this.ctx;                          // pre-scaled sprites on the map canvas (core.js LK.blit)
     this.night = document.createElement('canvas');
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -21,7 +23,8 @@ LK.Render = {
   resize() {
     const box = this.opt.fitParent ? this.cv.parentElement.getBoundingClientRect() : { width: window.innerWidth, height: window.innerHeight };
     this.cv.width = Math.max(50, Math.floor(box.width)); this.cv.height = Math.max(50, Math.floor(box.height));
-    this.night.width = this.cv.width; this.night.height = this.cv.height;
+    // the night layer (LK.NIGHT_RES of the screen size)
+    this.night.width = Math.ceil(this.cv.width * LK.NIGHT_RES); this.night.height = Math.ceil(this.cv.height * LK.NIGHT_RES);
     LK.view.w = this.cv.width; LK.view.h = this.cv.height;
   },
   diamond(ctx, x, y, fill, stroke, lw) {
@@ -93,13 +96,32 @@ LK.Render = {
     }
     return { canvas, left, top, complete };
   },
+  // a soft round light (radial gradient) drawn once per kind and size, then only copied (render performance:
+  // building and filling gradients every frame was most of the night's cost). kind 'cut' = black (cut out of the
+  // night layer with destination-out), 'warm' = orange (added with 'lighter'); the strength comes from globalAlpha.
+  lights: new Map(),
+  stampLight(g, kind, x, y, R) {
+    const r = Math.max(2, Math.round(R)), key = kind + r;
+    let cv = this.lights.get(key);
+    if (!cv) {
+      if (this.lights.size > 60) this.lights.clear();           // zooming makes new sizes
+      cv = document.createElement('canvas'); cv.width = cv.height = r * 2;
+      const c = cv.getContext('2d'), col = kind === 'warm' ? '255,160,60' : '0,0,0';
+      const gr = c.createRadialGradient(r, r, 0, r, r, r);
+      gr.addColorStop(0, 'rgba(' + col + ',1)'); gr.addColorStop(1, 'rgba(' + col + ',0)');
+      c.fillStyle = gr; c.fillRect(0, 0, r * 2, r * 2);
+      this.lights.set(key, cv);
+    }
+    g.drawImage(cv, Math.round(x - r), Math.round(y - r));
+  },
   objSprite(o) { return LK.furnSprite(LK.FURNITURE[o.type], o.rot); },
   draw() {
     const S = LK.state, ctx = this.ctx, w = S.world, z = LK.cam.z;
     ctx.fillStyle = '#1d1a16';
     ctx.fillRect(0, 0, this.cv.width, this.cv.height);
+    LK.scaleCacheFrame(z);                                   // pre-scaled sprites: only while the zoom stands still
     const [shx, shy] = LK.shakeOffset ? LK.shakeOffset() : [0, 0];
-    ctx.save(); ctx.translate(shx, shy);
+    ctx.save(); ctx.translate(Math.round(shx), Math.round(shy));   // whole pixels (see LK.toScreen)
     pmark('ground');
     const [x0, y0, x1, y1] = this.visibleRange(w);
     const build = LK.ui && LK.ui.buildMode;
@@ -193,7 +215,8 @@ LK.Render = {
       if (!LK.FURNITURE[o.type]) continue;
       if (o.x < x0 - 1 || o.x > x1 + 1 || o.y < y0 - 1 || o.y > y1 + 1) continue;
       const def = LK.FURNITURE[o.type];
-      if (def.produce && def.produce.hideEmpty && o.built && o.prodNext != null && !(o.prod >= 1)) continue;   // picked mushrooms: nothing to see until they grow back (the editor never hides them)
+      if (def.produce && def.produce.hideEmpty && o.built && o.prodNext != null && !(o.prod >= 1)) continue;
+      if (def.harvest && def.harvest.hide && LK.regrowing && LK.regrowing(o)) continue;   // harvested, growing back unseen (harvest.js)   // picked mushrooms: nothing to see until they grow back (the editor never hides them)
       list.push({ d: def.tags.includes('flat') ? o.x + o.y - 0.4 : o.x + o.y + 0.98, px: o.x + 0.5, py: o.y + 0.5, f: () => {
         const [sx, sy] = LK.toScreen(o.x + 0.5, o.y + 0.5);
         if (!o.built) ctx.globalAlpha = 0.35;
@@ -205,6 +228,7 @@ LK.Render = {
         else if (o.hp < 100) this.bar(ctx, sx, sy - 50 * z, o.hp / 100, '#e84');
         if (o.dirty) this.label(ctx, sx, sy - 55 * z, LK.t('label.dirty'), '#dd4');
         if (o.box && LK.boxCount) this.label(ctx, sx, sy - 28 * z, '📦 ' + Math.ceil(LK.boxCount(o)), '#fc8', 11);   // a dropped box (boxes.js): how many items
+        if (def.still && o.built && LK.stillLabel) { const sl = LK.stillLabel(o); if (sl) this.label(ctx, sx, sy - 70 * z, sl.text, sl.color, 12); }   // a distiller (stills.js)
         if (def.produce && o.built && o.prod >= 1) this.label(ctx, sx, sy - 70 * z, (def.produce.icon || '') + ' ' + Math.floor(o.prod) + ' ' + LK.prodUnit(def.produce), '#9df', 12);   // ready to gather (produce.js)
       } });
       // extra sprite parts, each sorted by the tile it stands on
@@ -244,32 +268,35 @@ LK.Render = {
     // ---- night ----
     const dark = LK.darkness();
     if (dark > 0.01) {
-      const n = this.night, g = n.getContext('2d');
-      g.globalCompositeOperation = 'source-over';
-      g.clearRect(0, 0, n.width, n.height);
+      const n = this.night, g = n.getContext('2d'), VW = this.cv.width, VH = this.cv.height;
+      g.setTransform(n.width / VW, 0, 0, n.height / VH, 0, 0);   // drawn in screen coordinates, stored at LK.NIGHT_RES
+      g.globalCompositeOperation = 'copy';                    // one pass: the fill replaces last frame's layer (no clearRect)
       g.fillStyle = 'rgba(6,8,28,' + dark + ')';
-      g.fillRect(0, 0, n.width, n.height);
+      g.fillRect(0, 0, VW, VH);
       g.globalCompositeOperation = 'destination-out';
+      const off = (sx, sy, R) => sx + R < 0 || sx - R > VW || sy + R < 0 || sy - R > VH;   // a light that doesn't reach the screen
       const light = (tx, ty, r, a) => {
         const [sx, sy] = LK.toScreen(tx, ty);
         const R = r * LK.TW * 0.55 * z;
-        const gr = g.createRadialGradient(sx, sy - 20 * z, 0, sx, sy - 20 * z, R);
-        gr.addColorStop(0, 'rgba(0,0,0,' + a + ')'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = gr; g.beginPath(); g.arc(sx, sy - 20 * z, R, 0, Math.PI * 2); g.fill();
+        if (off(sx, sy - 20 * z, R)) return;
+        g.globalAlpha = a;
+        this.stampLight(g, 'cut', sx, sy - 20 * z, R);
+        g.globalAlpha = 1;
       };
       for (const o of w.objsWithTag('light', true)) light(o.x + 0.5, o.y + 0.5, LK.FURNITURE[o.type].light, 0.95);
       for (const c of S.chars) if (c.kind === 'player') light(c.x, c.y, 1.6, 0.6);
       for (const m of LK.merchantList()) light(m.x, m.y, 1.4, 0.7);
-      ctx.drawImage(n, 0, 0);
+      ctx.drawImage(n, 0, 0, VW, VH);
       // warm tint around lights
       ctx.globalCompositeOperation = 'lighter';
       for (const o of w.objsWithTag('light', true)) {
         const [sx, sy] = LK.toScreen(o.x + 0.5, o.y + 0.5);
         const R = LK.FURNITURE[o.type].light * LK.TW * 0.4 * z;
-        const gr = ctx.createRadialGradient(sx, sy - 30 * z, 0, sx, sy - 30 * z, R);
-        gr.addColorStop(0, 'rgba(255,160,60,' + 0.18 * dark + ')'); gr.addColorStop(1, 'rgba(255,160,60,0)');
-        ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(sx, sy - 30 * z, R, 0, Math.PI * 2); ctx.fill();
+        if (off(sx, sy - 30 * z, R)) continue;
+        ctx.globalAlpha = 0.18 * dark;
+        this.stampLight(ctx, 'warm', sx, sy - 30 * z, R);
       }
+      ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     }
 
@@ -415,6 +442,7 @@ LK.Render = {
       return;
     }
     if (LK.knownThief(c)) this.label(ctx, sx, top - 4, LK.t('label.thief'), '#ff5040', 13);
+    if (LK.feralOn && LK.feralOn(c)) this.label(ctx, sx, top - 20, LK.t('label.feral'), '#ff5040', 13);   // a feral ghoul that snapped (above the 💢)
     if (c.hp < c.maxHp && (c.hostile || c.hurtT > 0 || c.isStaff())) this.bar(ctx, sx, top, c.hp / c.maxHp, '#e33');
     if (c.work && c.work.label) { this.bar(ctx, sx, top - 8, c.work.t / c.work.dur, '#4c4'); this.label(ctx, sx, top - 14, c.work.label, '#cfc', 11); }
     if (c.kind === 'client' && c.ai.state === 'waiting' && c.order) {

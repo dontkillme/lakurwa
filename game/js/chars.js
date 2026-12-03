@@ -73,6 +73,13 @@ LK.Char = class {
     if (p === null) return false;
     this.path = p; return true;
   }
+  // a trip along the road (world.roadPath): travellers, guests coming / leaving, merchants, soldiers…
+  goRoad(tx, ty) {
+    const p = LK.state.world.roadPath(this.tx, this.ty, tx, ty);
+    if (p === null) return false;
+    this.path = p; return true;
+  }
+  goExit() { return this.goRoad(this.exitX, this.exitY); }
   findPathOk(t) { return LK.state.world.pathTo(this.tx, this.ty, t[0], t[1]) !== null; }
   goWhere(goalFn, hx, hy) {
     const p = LK.state.world.findPath(this.tx, this.ty, goalFn, hx, hy);
@@ -198,7 +205,8 @@ LK.Char = class {
       if (LK.onHit) LK.onHit(this, target);
       return true;
     }
-    const dmg = (2 + this.skills.fighting / 12 + this.weaponBonus()) * (0.6 + this.str * 0.12) * (0.8 + Math.random() * 0.4);
+    let dmg = (2 + this.skills.fighting / 12 + this.weaponBonus()) * (0.6 + this.str * 0.12) * (0.8 + Math.random() * 0.4);
+    if (LK.ghoulDmg) dmg *= LK.ghoulDmg(this, target);       // feral ghouls hit guests harder (ghouls.js)
     target.hp -= dmg; target.hurtT = 0.3;
     LK.fx && LK.fx.push({ type: 'hit', x: target.x, y: target.y, t: 0.4, text: '-' + Math.round(dmg) });
     if (LK.onHit) LK.onHit(this, target);

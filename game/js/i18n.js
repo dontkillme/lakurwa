@@ -31,9 +31,11 @@ LK.tList = key => { const v = LK.lookupT(key); return v == null ? [key] : [].con
 // translated name of a data item, falling back to the name stored in the data files (e.g. furniture
 // added in the editor that has no translation yet)
 LK.tn = (kind, id, fallback) => { const v = LK.lookupT(kind + '.' + id); return v != null ? LK.fillT(v) : (fallback != null ? fallback : id); };
-LK.furnName = k => LK.tn('furn', k, (LK.FURNITURE[k] || {}).name);
-LK.ingName = k => LK.tn('ing', k, (LK.INGREDIENTS[k] || {}).name);
-LK.goodName = k => LK.tn('goods', k, (LK.GOODS[k] || {}).name);
+// a map's own item (or a name the map changed, core.js LK.mergeData: ownName) shows its own name
+const dataName = (pre, d, k) => d && d.ownName && d.name ? d.name : LK.tn(pre, k, (d || {}).name);
+LK.furnName = k => dataName('furn', LK.FURNITURE[k], k);
+LK.ingName = k => dataName('ing', LK.INGREDIENTS[k], k);
+LK.goodName = k => dataName('goods', LK.GOODS[k], k);
 
 // fill [data-i18n...] elements under root
 LK.applyI18n = function (root) {

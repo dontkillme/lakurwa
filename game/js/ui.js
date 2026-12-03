@@ -56,9 +56,9 @@ LK.ui = {
   },
   close() { this.panel = null; $('panel').classList.add('hidden'); },
   renderPanel() {
-    const fn = { menu: this.menuPanel, staff: this.staffPanel, storage: this.storagePanel, shop: this.shopPanel, help: this.helpPanel, map: this.mapPanel, game: this.gamePanel, stats: this.statsPanel, saves: this.savesPanel, bench: this.benchPanel, devitems: this.devItemsPanel }[this.panel];
+    const fn = { menu: this.menuPanel, staff: this.staffPanel, storage: this.storagePanel, shop: this.shopPanel, help: this.helpPanel, map: this.mapPanel, game: this.gamePanel, stats: this.statsPanel, saves: this.savesPanel, bench: this.benchPanel, still: this.stillPanel, devitems: this.devItemsPanel }[this.panel];
     if (!fn) return;
-    $('panelTitle').textContent = T(this.panel === 'game' && this.gameView === 'options' ? 'panel.options' : this.panel === 'saves' ? 'panel.saves.' + this.savesMode : 'panel.' + this.panel);
+    $('panelTitle').textContent = this.panel === 'still' && this.stillObj ? LK.furnName(this.stillObj.type) : T(this.panel === 'game' && this.gameView === 'options' ? 'panel.options' : this.panel === 'saves' ? 'panel.saves.' + this.savesMode : 'panel.' + this.panel);
     $('panelBody').innerHTML = '';
     fn.call(this, $('panelBody'));
   },
@@ -108,6 +108,7 @@ LK.ui = {
     this.updateTray();
     if (this.panel === 'shop') { if ((this.panelT = (this.panelT || 0) + 1) % 8 === 0) this.renderPanel(); }
     if (this.panel === 'bench') this.refreshBench();
+    if (this.panel === 'still') this.refreshStill();
     if (this.panel === 'storage') { if ((this.panelT = (this.panelT || 0) + 1) % 8 === 0) this.refreshStorage(); }
     if (this.panel === 'staff' || this.panel === 'stats') { if ((this.panelT = (this.panelT || 0) + 1) % 8 === 0) this.refreshStaffBars(); }
   },
@@ -203,7 +204,9 @@ LK.ui = {
     const c = this.selected, el = $('selInfo');
     if (!c || c.kind === 'gone') { el.classList.add('hidden'); this.selected = null; return; }
     el.classList.remove('hidden');
-    let h = '<b>' + esc(c.name) + '</b> <small>' + esc(T(LK.knownThief(c) ? 'who.thief' : 'who.' + c.kind)) + (c.task && c.kind === 'employee' ? ' / ' + esc(this.taskName(c.task)) : '') + '</small><br>';
+    // ghouls: "ghoul" for both kinds until a feral one snaps (ghouls.js)
+    const who = LK.knownThief(c) ? 'who.thief' : LK.feralOn(c) ? 'who.feral' : c.ghoul ? 'who.ghoul' : 'who.' + c.kind;
+    let h = '<b>' + esc(c.name) + '</b> <small>' + esc(T(who)) + (c.task && c.kind === 'employee' ? ' / ' + esc(this.taskName(c.task)) : '') + '</small><br>';
     h += T('sel.stats', { hp: Math.round(Math.max(0, c.hp)), max: c.maxHp, str: c.str, sta: c.sta, int: c.int }) + '<br>';
     if (c.kind === 'client') {
       h += esc(T('sel.mood', { mood: this.moodText(c.mood), v: Math.round(c.mood) })) + '<br>';
@@ -552,6 +555,17 @@ LK.ui = {
       if (v) S.desired[inp.dataset.desired] = v; else delete S.desired[inp.dataset.desired];
       this.renderPanel();
     });
+    // the header input: the same desired amount for every row of this table (empty = nothing changes)
+    const all = el.querySelector('#desAll');
+    if (all) all.onchange = () => { if (all.value.trim() !== '') { this.setDesiredAll(+all.value); this.renderPanel(); } };
+  },
+  // the desired-amount keys ('stock:beer', 'goods:materials' …) of the storage table now shown (this tab)
+  desiredKeys(html) { return [...(html || this.storageHTML()).matchAll(/data-desired="([^"]+)"/g)].map(m => m[1]); },
+  // the "desired" header input: every row of the current tab gets the same desired amount (0 = cleared)
+  setDesiredAll(v) {
+    const S = LK.state; S.desired = S.desired || {};
+    v = Math.max(0, Math.round(+v || 0));
+    for (const k of this.desiredKeys()) { if (v) S.desired[k] = v; else delete S.desired[k]; }
   },
   // called every ~2 s while the panel is open: only touch the DOM when something changed
   refreshStorage() {
@@ -595,8 +609,15 @@ LK.ui = {
       '</td><td class="un">' + esc(unit) + '</td></tr>';
     const sect = title => '<tr class="sec"><th colspan="5">' + esc(title) + '</th></tr>';
     const furnIcon = k => '<canvas class="fth" width="34" height="30" data-fthumb="' + esc(k) + '"></canvas>';
+    // "desired" header: one input that sets every desired amount of this table (shows the value when they are all the same)
+    const desAll = rows => {
+      const keys = this.desiredKeys(rows);
+      if (!keys.length) return '';
+      const v = des[keys[0]] || 0, same = keys.every(k => (des[k] || 0) === v);
+      return '<input type="number" min="0" step="1" id="desAll" value="' + (same ? v : '') + '" placeholder="' + esc(T('storageP.desiredAllPh')) + '" title="' + esc(T('storageP.desiredAllTip')) + '">';
+    };
     const table = rows => '<table class="stab"><thead><tr><th></th><th>' + esc(T('storageP.col.name')) + '</th><th class="am">' + esc(T('storageP.col.amount')) +
-      '</th><th class="de" title="' + esc(T('storageP.desiredTip')) + '">' + (this.storageTab === 'placed' ? '' : esc(T('storageP.col.desired'))) + '</th><th>' + esc(T('storageP.col.unit')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+      '</th><th class="de" title="' + esc(T('storageP.desiredTip')) + '">' + (this.storageTab === 'placed' ? '' : esc(T('storageP.col.desired')) + desAll(rows)) + '</th><th>' + esc(T('storageP.col.unit')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
     let h = '<div class="space"><div class="spaceTop"><b class="' + (used >= cap ? 'bad' : '') + '">' + esc(T('storageP.space', { used, cap })) + '</b>' +
       '<button id="storageInfo" class="info' + (this.storageInfo ? ' on' : '') + '" title="' + esc(T('storageP.info')) + '">i</button></div>' +
       (this.storageInfo ? '<div class="infoTip">' + T('storageP.hint') + '</div>' : '') +
@@ -794,6 +815,78 @@ LK.ui = {
     });
   },
 
+  // ---------------- DISTILLER (E at a station with tag 'still'; stills.js) ----------------
+  stillObj: null,
+  openStill(o) { this.stillObj = o; if (this.panel === 'still') this.renderPanel(); else this.toggle('still'); },
+  stillPanel(el) {
+    const S = LK.state, o = this.stillObj, p = S.player, L = LK.STILL;
+    if (!o || !S.world.objects.includes(o) || !o.built || !LK.isStill(o)) { el.innerHTML = '<p>' + esc(T('still.gone')) + '</p>'; this.stillSig = 'gone'; return; }
+    const s = LK.stillState(o), st = LK.stillStatus(o), next = LK.stillNext(o), near = LK.dist(p.x, p.y, o.x + 0.5, o.y + 0.5) < 2.6;
+    const ing = k => LK.iconHTML((LK.INGREDIENTS[k] || {}).icon, 20);
+    const needHTML = r => Object.entries(r.in).map(([k, n]) => { const have = S.stock[k] || 0;
+      return '<span class="' + (have >= n - 1e-6 ? 'good' : 'bad') + '" title="' + esc(T('still.haveTip', { have: LK.fmt(have) })) + '">' + esc(LK.amountText({ [k]: n })) + '</span>'; }).join(', ');
+    let h = this.infoBar('still', esc(T('still.summary', { status: T('still.st.' + st), n: s.queue.length, max: L.queueMax })) +
+      (s.auto ? ' · ' + esc(T('still.autoIs', { what: LK.stillRecipeName(o, s.auto) })) : ''), T('still.infoTitle'), T('still.info', { max: L.queueMax }));
+    // now
+    h += '<h3>' + esc(T('still.now')) + '</h3><div class="row stillNow">';
+    if (st === 'busy') {
+      const pct = Math.floor(s.cur.t / s.cur.time * 100);
+      h += ing(Object.keys(LK.stillRecipe(o, s.cur.r).out)[0]) + ' ' + esc(T('still.busy', { what: LK.amountText(LK.stillRecipe(o, s.cur.r).out) })) +
+        ' <i class="pbar"><b id="stillBar" style="width:' + pct + '%"></b></i> <span id="stillLeft">' + LK.timeText(Math.max(0, s.cur.time - s.cur.t)) + '</span>';
+    } else if (st === 'done') {
+      h += '<span class="good">' + esc(T('still.done', { what: LK.amountText(s.out) })) + '</span>' +
+        (near ? ' <button id="stillCollect">' + esc(T('still.collect')) + '</button>' : ' <small>' + esc(T('still.walkCloser')) + '</small>');
+    } else if (st === 'ready') {
+      h += esc(T('still.ready', { what: LK.stillRecipeName(o, next) })) + (near ? ' <button id="stillStart">' + esc(T('still.start')) + '</button>' : ' <small>' + esc(T('still.walkCloser')) + '</small>');
+    } else if (st === 'noInputs') {
+      h += '<span class="bad">' + esc(T('still.noInputs', { what: LK.stillRecipeName(o, next) })) + '</span> ' + needHTML(LK.stillRecipe(o, next));
+    } else h += '<span class="dim">' + esc(T('still.idle')) + '</span>';
+    h += '</div>';
+    // queue + auto
+    h += '<h3>' + esc(T('still.queue', { n: s.queue.length, max: L.queueMax })) + '</h3>';
+    if (!s.queue.length) h += '<p class="dim">' + esc(T('still.queueEmpty')) + '</p>';
+    else h += '<table class="stab bq"><tbody>' + s.queue.map((id, i) => '<tr><td class="ic">' + ing(Object.keys(LK.stillRecipe(o, id).out)[0]) + '</td><td class="nm">' +
+      esc((i + 1) + '. ' + LK.stillRecipeName(o, id)) + '</td><td class="rm"><button data-sunq="' + i + '" title="' + esc(T('still.remove')) + '">✕</button></td></tr>').join('') + '</tbody></table>';
+    if (s.auto) h += '<div class="row">🔁 ' + esc(T('still.autoIs', { what: LK.stillRecipeName(o, s.auto) })) + ' <button id="stillAutoOff">' + esc(T('still.autoStop')) + '</button></div>';
+    // recipes
+    const ids = LK.stillRecipeIds(o), full = s.queue.length >= L.queueMax;
+    h += '<h3>' + esc(T('still.recipes')) + '</h3><table class="stab"><thead><tr><th></th><th>' + esc(T('still.col.makes')) + '</th><th>' + esc(T('still.col.needs')) +
+      '</th><th class="am">' + esc(T('still.col.time')) + '</th><th></th></tr></thead><tbody>' +
+      ids.map(id => { const r = LK.stillRecipe(o, id);
+        return '<tr><td class="ic">' + ing(Object.keys(r.out)[0]) + '</td><td class="nm">' + esc(LK.amountText(r.out)) + '</td><td>' + needHTML(r) + '</td><td class="am">' + LK.timeText(r.time || 60) + '</td>' +
+          '<td class="sw"><button data-smake="' + id + '"' + (full ? ' disabled' : '') + '>' + esc(T('still.make')) + '</button> ' +
+          '<button data-sauto="' + id + '"' + (s.auto === id ? ' class="on"' : '') + ' title="' + esc(T('still.autoTip')) + '">' + esc(T(s.auto === id ? 'still.autoOn' : 'still.autoBtn')) + '</button></td></tr>'; }).join('') + '</tbody></table>';
+    el.innerHTML = h;
+    this.bindInfo(el);
+    el.querySelectorAll('[data-sunq]').forEach(x => x.onclick = () => { LK.unqueueStill(o, +x.dataset.sunq); this.renderPanel(); });
+    el.querySelectorAll('[data-smake]').forEach(x => x.onclick = () => {
+      const r = LK.queueStill(o, x.dataset.smake, p);
+      if (!r.ok && r.why === 'full') LK.log(T('log.stillQueueFull', { max: L.queueMax }), 'warn');
+      this.renderPanel();
+    });
+    el.querySelectorAll('[data-sauto]').forEach(x => x.onclick = () => { LK.setStillAuto(o, s.auto === x.dataset.sauto ? null : x.dataset.sauto, p); this.renderPanel(); });
+    const off = el.querySelector('#stillAutoOff');
+    if (off) off.onclick = () => { LK.setStillAuto(o, null, p); this.renderPanel(); };
+    const col = el.querySelector('#stillCollect');
+    if (col) col.onclick = () => { if (LK.startObjAction(p, o, 'stillCollect')) this.close(); };
+    const sta = el.querySelector('#stillStart');
+    if (sta) sta.onclick = () => { if (LK.startObjAction(p, o, 'stillStart')) this.close(); };
+    this.stillSig = this.stillSigOf(o);
+  },
+  stillSigOf(o) { const s = o && o.still || {}; return [LK.isStill(o) && LK.stillStatus(o), (s.queue || []).join(','), s.auto, JSON.stringify(s.out || {})].join('|'); },
+  // every frame while the window is open: the progress bar (a changed state = redraw)
+  refreshStill() {
+    const o = this.stillObj, ok = o && LK.state.world.objects.includes(o) && o.built && LK.isStill(o);
+    if ((ok ? this.stillSigOf(o) : 'gone') !== this.stillSig) return this.renderPanel();
+    if (!ok) return;
+    const s = o.still, bar = document.getElementById('stillBar'), left = document.getElementById('stillLeft');
+    if (s && s.cur) {
+      if (bar && bar.style) bar.style.width = Math.floor(s.cur.t / s.cur.time * 100) + '%';
+      const tx = LK.timeText(Math.max(0, s.cur.time - s.cur.t));
+      if (left && left.textContent !== tx) left.textContent = tx;
+    }
+  },
+
   // ---------------- DEV: add any item to the storage (F2 → Add item, key Z) ----------------
   devItemsPanel(el) {
     const S = LK.state, I = LK.INGREDIENTS, G = LK.GOODS, F = LK.FURNITURE;
@@ -918,6 +1011,88 @@ LK.ui = {
   helpHTML() { const R = LK.RENT; return T('help.html', { every: R.everyDays, perTile: R.perTile, perTent: R.perTent, bigTiles: R.bigTiles, perTileBig: R.perTileBig, rep: R.goodRep, need: R.goodHours, pct: Math.round(R.goodDiscount * 100) }); },
   aboutHTML() { return T('about.html') + '<p class="ver">' + esc(T('about.version', { v: LK.VERSION })) + '</p>'; },
 
+  // ---------------- NEW GAME: choose a map (main menu) ----------------
+  newMap: null,                                              // the map card picked on the page (id in LK.MAPS)
+  newGameErr: '',
+  // facts about a map definition: size, bar tiles, rent per visit, entries / exits; null + err when it can't be played
+  mapFacts(def) { return LK.withMapData(def, () => this.mapFactsNow(def)); },   // with the map's own furniture / items (core.js)
+  mapFactsNow(def) {
+    try {
+      const w = new LK.World(JSON.parse(JSON.stringify(def)));
+      let bar = 0; for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) if (w.isBar(x, y)) bar++;
+      const errs = [];
+      if (!w.roomTiles('S').length) errs.push(T('newgame.noStorage'));
+      if (!w.entrances().length) errs.push(T('newgame.noDoor'));
+      if (!w.gatesOf('entry').length || !w.gatesOf('exit').length) errs.push(T('newgame.noGates'));
+      return { w, W: w.W, H: w.H, bar, rent: LK.rentTiles(bar), ins: w.gatesOf('entry').length, outs: w.gatesOf('exit').length, err: errs.join(' · ') };
+    } catch (e) { return { err: e.message }; }
+  },
+  // a small picture of the map: ground, rooms, road, blocking things, entry / exit points (isometric like the game)
+  mapPreview(cv, def) { LK.withMapData(def, () => this.mapPreviewNow(cv, def)); },
+  mapPreviewNow(cv, def) {
+    const f = this.mapFactsNow(def), g = cv.getContext('2d');
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (!f.w) return;
+    const w = f.w, s = Math.min(cv.width / (w.W + w.H), cv.height * 2 / (w.W + w.H)) * 0.98;   // diamond half-width
+    const ox = cv.width / 2 + (w.H - w.W) * s / 2, oy = (cv.height - (w.W + w.H) * s / 2) / 2;
+    const at = (x, y) => [ox + (x - y) * s, oy + (x + y) * s / 2];
+    const GC = { '.': '#a88a5c', ',': '#9b8160', '=': '#9d968a', '~': '#8d877c', s: '#a9a49a', f: '#7a5a3a', a: '#d2b67e', k: '#bba272', g: '#6f9548', v: '#55504a', w: '#3d6c94' };
+    const tile = (x, y, col) => { const [cx, cy] = at(x + 0.5, y + 0.5); g.beginPath(); g.moveTo(cx, cy - s / 2); g.lineTo(cx + s, cy); g.lineTo(cx, cy + s / 2); g.lineTo(cx - s, cy); g.closePath(); g.fillStyle = col; g.fill(); };
+    for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) {
+      const r = w.rooms[y][x];
+      tile(x, y, r !== '.' && LK.ROOMS[r] ? LK.ROOMS[r].color : w.isRoad(x, y) ? '#c9c1ad' : GC[w.ground[y][x]] || GC['.']);
+    }
+    for (let y = 0; y < w.H; y++) for (let x = 0; x < w.W; x++) if (!w.walkable(x, y) && w.rooms[y][x] === '.' && w.ground[y][x] !== 'w') {
+      const [cx, cy] = at(x + 0.5, y + 0.5); g.fillStyle = '#2b3a1ccc'; g.beginPath(); g.arc(cx, cy, Math.max(1, s * 0.45), 0, 7); g.fill();   // trees, rocks…
+    }
+    for (const p of w.gates) {
+      const [cx, cy] = at(p.x + 0.5, p.y + 0.5);
+      g.fillStyle = p.type === 'entry' ? '#4c4' : p.type === 'exit' ? '#e55' : '#fc3'; g.strokeStyle = '#000';
+      g.beginPath(); g.arc(cx, cy, Math.max(2.5, s * 0.9), 0, 7); g.fill(); g.stroke();
+    }
+  },
+  newGameHTML() {
+    const ids = Object.keys(LK.MAPS);
+    if (!this.newMap || !LK.MAPS[this.newMap]) this.newMap = LK.MAPS[LK.mapId] ? LK.mapId : ids[0];
+    const card = id => {
+      const d = LK.MAPS[id], f = this.mapFacts(d), file = id.startsWith('file:');
+      return '<button class="mapCard' + (id === this.newMap ? ' on' : '') + (f.err ? ' bad' : '') + '" data-map="' + esc(id) + '"><canvas width="220" height="120" data-preview="' + esc(id) + '"></canvas>' +
+        '<b>' + esc(d.name || id) + '</b>' + (file ? ' <small class="dim">' + esc(T('newgame.fromFile')) + '</small>' : '') +
+        (f.err ? '<small class="bad">' + esc(f.err) + '</small>' :
+          '<small>' + esc(T('newgame.size', { w: f.W, h: f.H })) + ' · ' + esc(T('newgame.bar', { n: f.bar })) + '</small>' +
+          '<small>' + esc(T('newgame.rent', { rent: f.rent, days: LK.RENT.everyDays })) + ' · ' + esc(T('newgame.gates', { ins: f.ins, outs: f.outs })) + '</small>') + '</button>';
+    };
+    const pick = LK.MAPS[this.newMap], pf = pick && this.mapFacts(pick);
+    return '<h3>' + esc(T('newgame.title')) + '</h3><div class="mapCards">' + ids.map(card).join('') + '</div>' +
+      (this.newGameErr ? '<p class="bad">' + esc(this.newGameErr) + '</p>' : '') +
+      '<div class="row newGameRow"><button id="ngStart" class="big"' + (!pf || pf.err ? ' disabled' : '') + '>' + esc(T('newgame.start', { name: pick ? pick.name || this.newMap : '' })) + '</button> ' +
+      '<button id="ngFile">' + esc(T('newgame.file')) + '</button><input type="file" id="ngFileIn" accept=".js,.json,.txt" class="hidden"></div>' +
+      '<p class="hint">' + esc(T('newgame.hint')) + '</p>';
+  },
+  // the page inside the main menu (main.js LK.splashPage)
+  openNewGame() {
+    this.newGameErr = '';
+    LK.splashPage(this.newGameHTML(), 'newgame');
+    this.bindNewGame();
+  },
+  bindNewGame() {
+    const el = $('splashPageBody'), redraw = () => { el.innerHTML = this.newGameHTML(); this.bindNewGame(); };
+    el.querySelectorAll('canvas[data-preview]').forEach(cv => this.mapPreview(cv, LK.MAPS[cv.dataset.preview]));
+    el.querySelectorAll('[data-map]').forEach(b => b.onclick = () => { this.newMap = b.dataset.map; this.newGameErr = ''; redraw(); });
+    const st = el.querySelector('#ngStart');
+    if (st) st.onclick = () => LK.startNewGame(this.newMap);
+    const fi = el.querySelector('#ngFileIn');
+    el.querySelector('#ngFile').onclick = () => fi.click();
+    fi.onchange = async () => {
+      const f = fi.files && fi.files[0];
+      if (!f) return;
+      this.newGameErr = '';
+      try { this.newMap = LK.addMapFromText(await f.text(), f.name); }
+      catch (e) { this.newGameErr = T('newgame.fileErr', { name: f.name, err: e.message }); }
+      redraw();
+    };
+  },
+
   // ---------------- MAP EXPORT / IMPORT ----------------
   mapPanel(el) {
     el.innerHTML = '<p class="hint">' + T('mapP.hint') + '</p>' +
@@ -979,7 +1154,7 @@ LK.ui = {
   },
   // leaving build mode: everything goes back to the default actions (click = select, E = interact)
   resetBuild() {
-    Object.assign(this.build, { tool: 'furn', furn: null, room: 'B' });
+    Object.assign(this.build, { tool: 'furn', furn: null, room: 'B', mini: false });
     if (LK.input) LK.input.drag = false;
     if (this.panel === 'map') this.close();                 // the "Map file…" panel opened from the build bar
     const a = document.activeElement;
@@ -988,6 +1163,20 @@ LK.ui = {
   renderBuildBar() {
     const S = LK.state, b = this.build, el = $('buildBar');
     const furn = Object.entries(LK.buildableFurn());           // storage + what the owner carries
+    // placing a piece of furniture: the bar folds into one small strip so it doesn't cover the map (phones);
+    // ☰ unfolds it, ✕ stops placing; it unfolds by itself when that furniture runs out
+    const mini = b.tool === 'furn' && b.furn && b.mini && LK.furnAvail(b.furn) > 0;
+    el.classList.toggle('mini', !!mini);
+    if (mini) {
+      el.innerHTML = '<div class="tools"><span class="placing">' + esc(T('build.placing', { name: LK.furnName(b.furn), n: LK.furnAvail(b.furn) })) + '</span>' +
+        '<button id="rot">' + esc(T('build.rotate')) + '</button> <button id="bbMenu" title="' + esc(T('build.menuTip')) + '">' + esc(T('build.menu')) + '</button>' +
+        ' <button id="bbStop" title="' + esc(T('build.stopTip')) + '">✕</button></div>';
+      el.querySelector('#rot').onclick = () => { b.rot = (b.rot + 1) % 4; };
+      el.querySelector('#bbMenu').onclick = () => { b.mini = false; this.renderBuildBar(); };
+      el.querySelector('#bbStop').onclick = () => { b.furn = null; b.mini = false; this.renderBuildBar(); };
+      return;
+    }
+    b.mini = false;
     let h = '<div class="tools">' +
       ['furn', 'pick', 'room', 'erase', 'door'].map(k =>
         '<button data-tool="' + k + '"' + (b.tool === k ? ' class="on"' : '') + '>' + esc(T('build.' + k)) + '</button>').join('') +
@@ -1000,7 +1189,7 @@ LK.ui = {
     if (b.tool === 'pick') h += '<div class="opts"><small>' + esc(T('build.pickHint')) + '</small></div>';
     el.innerHTML = h;
     el.querySelectorAll('[data-tool]').forEach(x => x.onclick = () => { b.tool = x.dataset.tool; this.renderBuildBar(); });
-    el.querySelectorAll('[data-furn]').forEach(x => x.onclick = () => { b.furn = x.dataset.furn; this.renderBuildBar(); });
+    el.querySelectorAll('[data-furn]').forEach(x => x.onclick = () => { b.furn = x.dataset.furn; b.mini = true; this.renderBuildBar(); });   // fold the bar while placing
     el.querySelectorAll('[data-room]').forEach(x => x.onclick = () => { b.room = x.dataset.room; this.renderBuildBar(); });
     el.querySelector('#rot').onclick = () => { b.rot = (b.rot + 1) % 4; };
     el.querySelector('#claimE').onclick = () => LK.claimLand('E');

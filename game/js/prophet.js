@@ -40,7 +40,7 @@ LK.prophetSpot = function () {
     if (!w.inb(x, y) || w.room(x, y) !== '.' || !w.walkable(x, y) || w.objAt(x, y)) continue;
     const d = Math.abs(x - ox) + Math.abs(y - oy);
     if (d < 3) continue;                                      // not in the doorway
-    const score = d + (w.route.includes(y) ? 0 : 1.5) + (w.route.includes(y) && w.route.length > 1 && y !== w.route[0] ? 0 : 0);
+    const score = d + (w.isRoad(x, y) ? 0 : 1.5);              // rather on the road, where the travellers pass
     if (score < bd) { bd = score; best = [x, y]; }
   }
   return best;
@@ -50,11 +50,11 @@ LK.spawnProphet = function () {
   if (S.prophet && S.chars.includes(S.prophet)) return S.prophet;
   const spot = LK.prophetSpot();
   if (!spot) return null;
-  const fromW = spot[0] < w.W / 2;
+  const gate = w.nearestGate('entry', spot[0], spot[1]) || LK.entryGate();   // in by the entry point nearest his spot
   const p = new LK.Char('prophet', { name: LK.t('name.prophet'), sheet: 'malePerson', hue: 275, female: false,
-    x: fromW ? 0 : w.W - 1, y: w.route[0], str: 3, sta: 5, int: 9 });
+    x: gate.x, y: gate.y, str: 3, sta: 5, int: 9 });
   p.ai = { state: 'arrive', spot };
-  p.goTo(spot[0], spot[1]);
+  p.goRoad(spot[0], spot[1]);
   S.chars.push(p);
   S.prophet = p; S.prophetDay = S.day;
   LK.log(LK.t('log.prophetComes'), 'warn');
@@ -64,7 +64,8 @@ function prophetLeave(p, fast) {
   const w = LK.state.world;
   p.ai = { state: 'leave' };
   if (fast) p.speedMul = 2;
-  if (!p.goTo(p.tx < w.W / 2 ? 0 : w.W - 1, w.route[0])) p.kind = 'gone';
+  LK.leaveByNearest(p);
+  if (!p.goExit()) p.kind = 'gone';
 }
 // the hit reaction (LK.onHit): no fighting, he runs
 LK.prophetHit = function (p) {

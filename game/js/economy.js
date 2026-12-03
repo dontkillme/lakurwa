@@ -252,8 +252,10 @@ LK.makeMerchantStock = function (vendor) {
   const f = () => 0.9 + Math.random() * 0.35;
   const ings = Object.entries(LK.INGREDIENTS).filter(([, d]) => !d.raw && (d.vendor || 0) <= vendor);   // raw: made in the bar
   for (const [k, d] of some(ings, M.ingredients)) st.push({ cat: 'stock', key: k, name: d.name, base: d.price, f: f(), qty: LK.rint(M.qty[0], M.qty[1]) });
-  const furn = Object.entries(LK.FURNITURE).filter(([, d]) => !d.nosell && !(d.tags.includes('rent') && !d.tags.includes('decor')) && !d.tags.includes('ratAltar') && !d.tags.includes('workbench') && (d.vendor || 0) <= vendor);
+  const furn = Object.entries(LK.FURNITURE).filter(([, d]) => !d.nosell && !(d.tags.includes('rent') && !d.tags.includes('decor')) && !d.tags.includes('ratAltar') && !d.tags.includes('workbench') && !d.tags.includes('still') && (d.vendor || 0) <= vendor);
   for (const [k, d] of some(furn, M.furniture)) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: f(), qty: LK.rint(1, 2) });
+  // distillers (stills.js): each with its own chance, fixed price
+  if (LK.STILL) for (const [k, d] of Object.entries(LK.FURNITURE)) if (d.tags.includes('still') && !d.nosell && (d.vendor || 0) <= vendor && Math.random() < LK.STILL.merchantChance) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: 1, qty: 1 });
   // rental tents: always on offer, fixed price (a patched tent - rent + decor - is ordinary furniture)
   for (const [k, d] of Object.entries(LK.FURNITURE)) if (d.tags.includes('rent') && !d.tags.includes('decor') && !d.nosell) st.push({ cat: 'furn', key: k, name: d.name, base: d.price, f: 1, qty: 1 });
   // the rat altar: sometimes, fixed price; with an altar the merchant always brings orzechówka for it
@@ -453,8 +455,9 @@ LK.refreshApplicants = function () {
 LK.hire = function (app) {
   const S = LK.state;
   S.applicants = S.applicants.filter(a => a !== app);
-  const r = S.world.route[0];
-  app.x = 0.5; app.y = r + 0.5;
+  // he arrives at the entry point nearest the bar (roads: world.js)
+  const w = S.world, ent = w.entrances()[0], g = (ent && w.nearestGate('entry', ent.outside[0], ent.outside[1])) || LK.entryGate();
+  LK.placeAtGate(app, g);
   app.kind = 'employee';
   S.chars.push(app);
   app.wage = LK.wageFor(app);
@@ -485,8 +488,7 @@ LK.fire = function (c) {
   LK.dropJob(c);
   c.kind = 'client'; c.task = null;
   c.prefs = LK.makePrefs(); c.mood = 30; c.budget = 1;
-  const w = S.world;                                         // he walks off the map along the road
-  c.exitX = c.tx < w.W / 2 ? 0 : w.W - 1; c.exitY = w.route[0]; c.failExit = 0;
+  LK.leaveByNearest(c); c.failExit = 0;                    // he walks off the map along the road, by the nearest exit
   c.ai = { state: 'leaving' };
   LK.log(LK.t('log.fired', { name: c.name }), 'warn');
 };

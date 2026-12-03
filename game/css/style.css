@@ -122,6 +122,16 @@ a.btn:hover { background: #5d4a33; }
 .splash .page { width: 100%; background: #241c14f0; border: 1px solid #7a6040; border-radius: 8px; padding: 14px 18px; text-align: left; overflow: auto; max-height: 64vh; }
 .splash .page h3 { color: #e8a640; margin: 12px 0 4px; }
 .splash .page a { color: #e8a640; }
+/* main menu → New game: map cards */
+.splash .page .mapCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(230px * var(--fs, 1)), 1fr)); gap: 8px; margin: 6px 0 10px; }
+.splash .page .mapCard { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px; text-align: left; border: 2px solid #5a4630; background: #1a140ecc; }
+.splash .page .mapCard.on { border-color: #e8a640; background: #3a2a16; }
+.splash .page .mapCard.bad { opacity: 0.6; }
+.splash .page .mapCard canvas { width: 100%; height: auto; background: #120d08; border-radius: 4px; }
+.splash .page .mapCard small { color: #c9b89a; font-size: calc(12px * var(--fs, 1)); }
+.splash .page .mapCard small.bad, .splash .page p.bad { color: #ff7a60; }
+.splash .page .newGameRow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.splash .page .newGameRow .big { font-size: calc(17px * var(--fs, 1)); padding: 7px 16px; }
 .splash .page #splashBack { margin-top: 10px; font-size: calc(16px * var(--fs, 1)); padding: 6px 18px; }
 .splash .foot { margin-top: 18px; font-size: calc(11px * var(--fs, 1)); color: #9a8a70; }
 body.menu-open #hud, body.menu-open #pStatus, body.menu-open #log, body.menu-open #orderTray, body.menu-open #alerts, body.menu-open #selInfo, body.menu-open #itemMenu, body.menu-open #toast { display: none; }
@@ -255,6 +265,11 @@ table.stab tr.dimrow td { opacity: .7; }
 /* storage: desired amount (auto-restock) */
 table.stab .de { width: calc(74px * var(--fs, 1)); text-align: right; }
 table.stab td.de input { width: calc(58px * var(--fs, 1)); text-align: right; }
+table.stab th.de #desAll { display: block; width: calc(58px * var(--fs, 1)); margin: 2px 0 0 auto; text-align: right; font-weight: normal; }   /* one value for every row */
+
+/* build bar folded while placing furniture: one small strip, the map stays visible (phones) */
+#buildBar.mini { padding: 4px 8px; }
+#buildBar .placing { color: #ffd24a; margin-right: 4px; }
 
 /* introduction mode: the caption box */
 #introBox { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(calc(600px * var(--fs, 1)), 92vw); z-index: 20;
@@ -345,6 +360,7 @@ body.intro #hud > * { pointer-events: none; }
   table.stab th { white-space: normal; }
   table.stab td, table.stab th { padding: 2px 3px; }
   table.stab .am, table.stab td.un, table.stab .de { width: auto; }
+  table.stab th.de #desAll { width: calc(48px * var(--fs, 1)); }
   table.stab td.ic { width: 26px; }
   table.stab.ings input[type=number] { width: calc(48px * var(--fs, 1)); }
   /* options: label above its control, controls wrap */

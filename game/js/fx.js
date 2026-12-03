@@ -256,5 +256,11 @@ LK.dev = {
     const c = LK.spawnThief(bold);
     LK.log(LK.t(c ? (bold ? 'log.devHeist' : 'log.devThief') : 'log.devThiefFail'), 'warn');
     return c;
+  },
+  // a group of 3 ghouls that comes into the bar: regular ones, or a feral pack (ghouls.js)
+  callGhouls(feral) {
+    const g = LK.spawnGhouls(3, feral ? 'feral' : 'regular', true);
+    LK.log(LK.t(feral ? 'log.devFerals' : 'log.devGhouls'), 'warn');
+    return g;
   }
 };

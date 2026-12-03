@@ -5,11 +5,12 @@ LK.mapId = 'default';
 LK.newGame = function (mapDef) {
   if (LK.intro && LK.introAbort) LK.introAbort();          // a running introduction never outlives its game
   const def = JSON.parse(JSON.stringify(mapDef || LK.MAPS[LK.mapId] || LK.MAPS['default'] || LK.MAPS[Object.keys(LK.MAPS)[0]]));
+  LK.useMapData(def);                                       // this map's furniture / items (its own blocks over the default lists, core.js)
   const world = new LK.World(def);
   const S = LK.state = {
     world, chars: [], orders: [], projectiles: [],
     money: LK.START_MONEY, rep: 50,
-    stock: Object.fromEntries(Object.entries(LK.START_STOCK).filter(([k]) => LK.INGREDIENTS[k])), goods: Object.assign({}, LK.START_GOODS), furn: {},
+    stock: Object.fromEntries(Object.entries(LK.START_STOCK).filter(([k]) => LK.INGREDIENTS[k])), goods: Object.fromEntries(Object.entries(LK.START_GOODS).filter(([k]) => LK.GOODS[k])), furn: {},
     // starting recipes/stock only keep ingredients that exist in the (possibly edited) item data
     recipes: LK.START_RECIPES.map(r => Object.assign({ enabled: true }, JSON.parse(JSON.stringify(r)), { name: LK.tn('recipe', r.id, r.name) }))
       .map(r => { for (const k in r.parts) if (!LK.INGREDIENTS[k]) delete r.parts[k]; return r; }).filter(r => Object.keys(r.parts).length),
@@ -19,7 +20,7 @@ LK.newGame = function (mapDef) {
     order: { warnings: 0, paidStreak: 0, nextDay: LK.RENT.everyDays, squad: null },
     arrests: [], alarmT: 0, plans: {}, furnCrafted: {}
   };
-  const ps = def.playerStart || { x: 1, y: def.route[0] };
+  const ps = def.playerStart || (S.world.gates[0] ? { x: S.world.gates[0].x, y: S.world.gates[0].y } : { x: 1, y: S.world.route[0] });
   const p = new LK.Char('player', { name: LK.t('name.owner'), sheet: 'maleAdventurer', hue: 0, x: ps.x, y: ps.y, str: 6, sta: 6, int: 6,
     skills: { bartending: 15, cooking: 10, tinkering: 10, electric: 5, fighting: 15, vendor: 10 } });
   p.cargo = LK.emptyCargo();
@@ -45,8 +46,9 @@ LK.joinCoop = function () {
 };
 
 // hooks used by chars.js
-LK.onKO = function (c) {
+LK.onKO = function (c, by) {
   const S = LK.state;
+  if (LK.ghoulOnKO) LK.ghoulOnKO(c, by);                       // a guest knocked out by a feral ghoul costs reputation
   if (c.kind === 'client') { LK.releaseSeat(c); if (c.order) { const o = c.order; c.order = null; LK.failOrder(o); } }
   if (c.kind === 'merchant') c.leaveAt = S.time;
   if (LK.thiefKO) LK.thiefKO(c);
@@ -101,9 +103,9 @@ LK.interact = function (p) {
   // the rat altar: put a bottle of orzechówka on it
   if (LK.stockAltar(p)) return;
   // a special action on something right next to us (gather water…) - without pointing at it
-  const special = LK.objActions && w.objects.find(o => LK.objActions(o, p).length && (LK.isBeside(p, o) || (o.x === p.tx && o.y === p.ty) || LK.openNeighbour(p.tx, p.ty, o.x, o.y)));
+  const special = LK.objActions && w.objects.find(o => !(LK.isStill && LK.isStill(o)) && LK.objActions(o, p).length && (LK.isBeside(p, o) || (o.x === p.tx && o.y === p.ty) || LK.openNeighbour(p.tx, p.ty, o.x, o.y)));
   if (special) { LK.startObjAction(p, special, LK.objActions(special, p)[0]); return; }
-  const idle = w.objects.find(o => (LK.FURNITURE[o.type] || {}).actions && (LK.isBeside(p, o) || LK.openNeighbour(p.tx, p.ty, o.x, o.y)));
+  const idle = w.objects.find(o => (LK.FURNITURE[o.type] || {}).actions && !(LK.isStill && LK.isStill(o)) && (LK.isBeside(p, o) || LK.openNeighbour(p.tx, p.ty, o.x, o.y)));
   if (idle && LK.idleObjSay(p, idle)) return;
   const near = tag => w.objsWithTag(tag, true).filter(o => LK.isBeside(p, o) || (o.x === p.tx && o.y === p.ty) || LK.openNeighbour(p.tx, p.ty, o.x, o.y))[0];   // never through a wall
   const counter = near('counter');
@@ -123,6 +125,9 @@ LK.interact = function (p) {
   // the workbench: its window (queue, plans, recycling)
   const bench = near('workbench');
   if (bench && LK.ui.openBench) { LK.ui.openBench(bench); return; }
+  // a distiller: its window (recipes, queue, auto, collect / start) - stills.js
+  const still = near('still');
+  if (still && LK.ui.openStill) { LK.ui.openStill(still); return; }
   // build / repair / clean something next to us
   for (const o of w.objects) {
     if (Math.max(Math.abs(o.x - p.tx), Math.abs(o.y - p.ty)) > 1) continue;
@@ -201,6 +206,7 @@ LK.takeError = function (o) {
 LK.takeItem = function (o) {
   const S = LK.state;
   if (o.queue && LK.benchRefundAll) LK.benchRefundAll(o);   // a workbench: its queue goes back into the storage
+  if (o.still && LK.stillRefund) LK.stillRefund(o);         // a distiller: running batch + drinks waiting into the storage
   S.world.removeObject(o);
   S.furn[o.type] = (S.furn[o.type] || 0) + 1;
   if (o.crafted && LK.ensureCraftState) { LK.ensureCraftState(S).furnCrafted[o.type] = (S.furnCrafted[o.type] || 0) + 1; }   // still a crafted piece (quick set-up)
@@ -470,7 +476,9 @@ LK.step = function (dt) {
     LK.supplyUpdate();
     LK.altarWatch();
   }
-  if (LK.produceUpdate) LK.produceUpdate();                // wells, water gatherers… (produce.js)
+  if (LK.stillUpdate) LK.stillUpdate(sdt);  // distillers (stills.js): running batches count up
+  // wells, water gatherers, mushrooms, cacti… (produce.js): their timers count in game minutes, once a game minute is enough
+  if (LK.produceUpdate && !(S.time - (S.prodAt != null ? S.prodAt : -1e9) < 1)) { S.prodAt = S.time; LK.produceUpdate(); if (LK.respawnUpdate) LK.respawnUpdate(); }   // + harvested things coming back (harvest.js)
   // visual effects (thrown cups, particles, popups) run on real time
   LK.updateEffects(dt);
   LK.checkLowStock();                      // low food / drinks toast
@@ -497,25 +505,56 @@ LK.loop = function (t) {
     const tx = (p.x - p.y) * LK.TW / 2 * z, ty = (p.x + p.y) * LK.TH / 2 * z;
     LK.cam.x += (tx - LK.cam.x) * Math.min(1, dt * 6); LK.cam.y += (ty - LK.cam.y) * Math.min(1, dt * 6);
   }
-  LK.Render.draw();
+  // redraw the map only when something on it may have changed (paused game, still camera: nothing to do - battery
+  // on phones); LK.Render.dirty forces one, and every LK.IDLE_REDRAW ms it is drawn anyway (images loading, timers)
+  const key = LK.frameKey();
+  if (key !== LK.lastFrameKey || LK.Render.dirty || t - (LK.lastDrawT || 0) >= LK.IDLE_REDRAW) {
+    LK.Render.draw();
+    LK.lastFrameKey = key; LK.lastDrawT = t; LK.Render.dirty = false;
+  }
   LK.ui.updateHUD(dt);
   if (LK.touchMode) LK.touch.frame();
   requestAnimationFrame(LK.loop);
+};
+LK.IDLE_REDRAW = 500;
+// everything the picture depends on that can change while the simulation stands still
+LK.frameKey = function () {
+  const S = LK.state, w = S.world, h = LK.input.hover, ui = LK.ui, b = ui.build || {};
+  return [LK.cam.x, LK.cam.y, LK.cam.z, LK.view.w, LK.view.h, S.simT, S.time, S.chars.length, w.objects.length, w.decals.length,
+    w.groundVer || 0, h ? h[0] + ',' + h[1] : '', ui.buildMode, b.tool, b.furn, b.rot, ui.selected && ui.selected.id, ui.cutaway,
+    ui.pickPost && ui.pickPost.id, LK.shake || 0, LK.fx.length, (LK.whacks || []).length, LK.devMode, LK.splashOpen, LK.touchMode].join('|');
+};
+
+// ---------------- new game on a chosen map (main menu → New game, ui.openNewGame) ----------------
+LK.startNewGame = function (id) {
+  if (!LK.MAPS[id]) return false;
+  LK.mapId = id;
+  LK.newGame();
+  LK.hideSplash();
+  LK.log(LK.t('log.welcome'), 'good');
+  return true;
+};
+// a map file picked from the disk (read as data only - LK.parseMapText); kept for this session as 'file:<id>'.
+// Returns its id in LK.MAPS; throws when it can't be played.
+LK.addMapFromText = function (txt, fileName) {
+  const def = LK.parseMapText(txt);
+  const base = (def._id || String(fileName || 'map').replace(/\.[^.]*$/, '')).replace(/[^\w-]/g, '_') || 'map';
+  delete def._id;
+  def.name = def.name || base;
+  const f = LK.ui.mapFacts(def);
+  if (f.err) throw new Error(f.err);
+  const id = 'file:' + base;
+  LK.MAPS[id] = def;
+  return id;
 };
 
 // start-up: runs only after the storage notice was accepted (consent.js)
 LK.boot = function () {
   const modded = LK.applyMods();
   LK.finalizeData();
-  // map choice on the start screen
-  const sel = document.getElementById('startMap');
-  const ids = Object.keys(LK.MAPS);
-  sel.innerHTML = ids.map(id => '<option value="' + id + '">' + (LK.MAPS[id].name || id) + (id === 'default' ? '' : ' (' + id + ')') + '</option>').join('');
+  // dev / screenshots: start on map ID (the main menu's New game page chooses the map otherwise)
   const want = /map=([\w-]+)/.exec(location.hash);
   if (want && LK.MAPS[want[1]]) LK.mapId = want[1];
-  sel.value = LK.mapId;
-  sel.onchange = () => { LK.mapId = sel.value; LK.newGame(); LK.ui.setSpeed(0); };
-  document.getElementById('startMapRow').classList.toggle('hidden', ids.length < 2);
   const cv = document.getElementById('game');
   const ver = document.getElementById('gameVersion'); if (ver) ver.textContent = 'v' + LK.VERSION;   // main menu
   LK.Render.init(cv);
@@ -524,7 +563,7 @@ LK.boot = function () {
   if (LK.touch) LK.touch.init(cv);        // joystick + buttons + map gestures (touch.js)
   // ---- main menu (splash) ----
   const $id = id => document.getElementById(id);
-  $id('mNew').onclick = () => { LK.newGame(); LK.hideSplash(); LK.log(LK.t('log.welcome'), 'good'); };
+  $id('mNew').onclick = () => LK.ui.openNewGame();          // choose a map, then start (ui.js)
   $id('mContinue').onclick = async () => { const s = await LK.latestSave(); if (s && await LK.loadFrom(s.key)) LK.hideSplash(); };   // the newest save
   $id('mLoad').onclick = () => { LK.splashPage('<div id="splashSlots"></div>', 'load'); LK.ui.renderSlots($id('splashSlots'), 'load', () => LK.hideSplash()); };
   $id('mResume').onclick = () => LK.hideSplash();
@@ -561,7 +600,7 @@ LK.boot = function () {
   const cs = /cupshot=([\d.]+)/.exec(location.hash);   // dev: freeze a thrown cup at progress K (>1 = seconds after impact + 1)
   if (cs) {
     const S = LK.state, K = +cs[1];
-    const c = new LK.Char('client', { x: 12, y: 12 }); Object.assign(c, { prefs: LK.makePrefs(), mood: 10, budget: 1, patience: 99, rounds: 1, exitX: 0, exitY: S.world.route[0] });
+    const c = new LK.Char('client', { x: 12, y: 12 }); Object.assign(c, { prefs: LK.makePrefs(), mood: 10, budget: 1, patience: 99, rounds: 1 }); LK.leaveByNearest(c);
     S.chars.push(c);
     c.ai = { state: 'throw', t: 0, target: S.world.objAt(15, 8) || S.world.objsWithTag('counter', true)[0] };
     if (/weak/.test(location.hash)) c.ai.target.hp = 10;     // dev: this hit destroys it
@@ -596,7 +635,7 @@ LK.boot = function () {
   }
   if (/thiefshot/.test(location.hash)) {   // dev/screenshots: a thief rummaging in the storage (+caught: security got him, +arrest: the Order is taking him)
     const S = LK.state, p = S.player;
-    p.x = 2.5; p.y = S.world.route[0] + 0.5;
+    LK.placeAtGate(p, LK.entryGate(), 2);
     S.chars = S.chars.filter(c => c.kind !== 'employee');
     const th = LK.spawnThief(/heist/.test(location.hash));
     const stepUntil = (f, sec) => { for (let i = 0; i < sec * 60 && !f(); i++) LK.step(1 / 60); };
@@ -677,13 +716,26 @@ LK.boot = function () {
     const spots = [];
     for (let r = 2; r < 9 && spots.length < 2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const x = ent.outside[0] + dx, y = ent.outside[1] + dy;
-      if (spots.length < 2 && w.room(x, y) === '.' && w.walkable(x, y) && !w.objAt(x, y) && !w.route.includes(y) && !spots.some(s => Math.abs(s[0] - x) + Math.abs(s[1] - y) < 3)) spots.push([x, y]);
+      if (spots.length < 2 && w.room(x, y) === '.' && w.walkable(x, y) && !w.objAt(x, y) && !w.isRoad(x, y) && !spots.some(s => Math.abs(s[0] - x) + Math.abs(s[1] - y) < 3)) spots.push([x, y]);
     }
     const tents = spots.map(([x, y], i) => w.addObject(i ? 'tent2' : 'rentTent', x, y, 0, true));
     const c = LK.makeClient(); c.x = ent.inside[0] + 0.5; c.y = ent.inside[1] + 0.5; c.path = []; c.budget = 1.5; c.ai = { state: 'seek' };
     const old = LK.TENT.rentChance; LK.TENT.rentChance = 1; LK.maybeRentTent(c); LK.TENT.rentChance = old;
     if (tents[1]) tents[1].hp = 70;
     LK.centerOn(tents[0].x, tents[0].y); LK.follow = false; LK.ui.setSpeed(0);
+  }
+  if (/ghoulshot/.test(location.hash)) {   // dev/screenshots: 3 regular ghouls seated in the bar (+feral: a feral pack that just snapped, +ratbat: the altar rat's bat on one, +mixed: 2 regular + 1 feral)
+    const S = LK.state, mode = /mixed/.test(location.hash) ? 'mixed' : /feral/.test(location.hash) ? 'feral' : 'regular';
+    S.nextMerchant = 1e12; S.nextGhouls = 1e12;
+    const g = LK.spawnGhouls(3, mode, true);
+    for (const c of g) if (c.feral) c.feral.hold = true;          // no snapping on the way in
+    for (let i = 0; i < 60 * 90 && !g.every(c => c.seat && c.tx === c.seat.x && c.ty === c.seat.y || ['waiting', 'eating', 'stand'].includes(c.ai.state)); i++) LK.step(1 / 60);
+    if (/feral/.test(location.hash)) { for (const c of g) if (c.feral) LK.feralSnap(c); for (let i = 0; i < 60 * 2.5; i++) LK.step(1 / 60); }
+    if (/ratbat/.test(location.hash)) {   // +feral,ratbat: the protector rat smacks one of them (frozen at the impact)
+      const r = LK.spawnRat(true); r.x = g[0].x + 2; r.y = g[0].y + 1; r.path = [];
+      for (let i = 0; i < 60 * 20 && !(r.whack && r.whack.phase === 'hold'); i++) LK.step(1 / 60);
+    }
+    LK.cam.z = 1.5; LK.centerOn(g[0].x, g[0].y); LK.follow = false; LK.ui.setSpeed(0);
   }
   if (/deadrat/.test(location.hash)) {   // dev/screenshots: two dead rats next to the owner (one with SPLAT!), a living rat
     const S = LK.state, w = S.world, p = S.player, sp = w.def.merchantSpot;   // outside, on open ground, zoomed in
@@ -717,7 +769,7 @@ LK.boot = function () {
   }
   if (/wellshot/.test(location.hash)) {   // dev/screenshots: a well (1 L) and a water gatherer (6 L) outside near the entrance, the owner next to them
     const S = LK.state, w = S.world, ent = w.entrances()[0];
-    const free = (x, y) => w.inb(x, y) && w.room(x, y) === '.' && w.walkable(x, y) && !w.objAt(x, y) && !w.route.includes(y);
+    const free = (x, y) => w.inb(x, y) && w.room(x, y) === '.' && w.walkable(x, y) && !w.objAt(x, y) && !w.isRoad(x, y);
     let spot = null;
     for (let r = 2; r < 10 && !spot; r++) for (let dx = -r; dx <= r && !spot; dx++) { const x = ent.outside[0] + dx, y = ent.outside[1] - r; if (free(x, y) && free(x + 2, y) && free(x + 1, y + 1)) spot = [x, y]; }
     if (!spot) for (let y = 1; y < w.H - 2 && !spot; y++) for (let x = 1; x < w.W - 3 && !spot; x++) if (free(x, y) && free(x + 2, y) && free(x + 1, y + 1)) spot = [x, y];
@@ -760,6 +812,18 @@ LK.boot = function () {
     if (/recycle/.test(location.hash)) LK.ui.benchTab = 'recycle';
     LK.ui.openBench(b); LK.centerOn(t[0], t[1]); LK.follow = false; LK.ui.setSpeed(0);
   }
+  if (/stillshot/.test(location.hash)) {   // dev/screenshots: both distillers in the storage - water: making wine (40 %), alcohol: vodka done; the water one's window open (+alco: the other's; +noui: no window)
+    const S = LK.state, w = S.world;
+    const free = w.roomTiles('S').filter(([x, y]) => w.walkable(x, y) && !w.objAt(x, y));
+    const t1 = free.find(([x, y]) => free.some(([a, b]) => a === x + 2 && b === y)), t2 = [t1[0] + 2, t1[1]];
+    const ws = w.addObject('waterStill', t1[0], t1[1], 0, true), as = w.addObject('alcoStill', t2[0], t2[1], 0, true);
+    Object.assign(S.stock, { dirtyWater: 7, water: 9, fruits: 6, potatoes: 5 });
+    LK.queueStill(ws, 'wine', S.player); ws.still.cur.t = ws.still.cur.time * 0.4; LK.queueStill(ws, 'cleanWater', S.player); LK.setStillAuto(ws, 'cleanWater');
+    LK.queueStill(as, 'vodka', S.player); as.still.cur.t = as.still.cur.time; LK.stillUpdate(0); LK.setStillAuto(as, 'vodka');
+    S.player.x = t1[0] + 1.5; S.player.y = t1[1] + 0.5; S.player.path = [];
+    if (!/noui/.test(location.hash)) LK.ui.openStill(/alco/.test(location.hash) ? as : ws);
+    LK.cam.z = 1.5; LK.centerOn(t1[0] + 1, t1[1]); LK.follow = false; LK.ui.setSpeed(0);
+  }
   if (/postshot/.test(location.hash)) {   // dev/screenshots: a security guard with a chosen post, selected
     const S = LK.state, w = S.world, a = LK.makeApplicant(); a.task = 'security'; LK.hire(a);
     const t = w.roomTiles('B').find(([x, y]) => w.walkable(x, y) && !w.objAt(x, y) && w.entrances().every(e => Math.abs(e.inside[0] - x) + Math.abs(e.inside[1] - y) > 4));
@@ -782,13 +846,15 @@ LK.boot = function () {
     else if (a === 'piss') LK.dev.piss();
     else if (a === 'pisstent') LK.dev.piss(true);
     else if (a === 'prophet') LK.dev.callProphet();
+    else if (a === 'ghouls') LK.dev.callGhouls(false);
+    else if (a === 'ferals') LK.dev.callGhouls(true);
     else if (a === 'additem') LK.ui.toggle('devitems');
   });
   if (/noblend/.test(location.hash)) LK.TERRAIN.on = false;   // dev: compare without terrain transitions
   if (/tdebug/.test(location.hash)) LK.TERRAIN.debug = true;   // dev: show transition pieces as solid colours
   const ovm = /ov=([\d.]+)/.exec(location.hash); if (ovm) LK.GROUND_OVERLAP.big = +ovm[1];   // dev: ground tile overlap
-  const sp = /splash=(help|about)/.exec(location.hash);   // dev/screenshots: open a main-menu page
-  if (sp) LK.splashPage(sp[1] === 'help' ? LK.ui.helpHTML() : LK.ui.aboutHTML(), sp[1]);
+  const sp = /splash=(help|about|newgame)/.exec(location.hash);   // dev/screenshots: open a main-menu page
+  if (sp) { if (sp[1] === 'newgame') LK.ui.openNewGame(); else LK.splashPage(sp[1] === 'help' ? LK.ui.helpHTML() : LK.ui.aboutHTML(), sp[1]); }
   if (/bench/.test(location.hash)) LK.runBench();
   const st = /stab=(\w+)/.exec(location.hash);   // dev/screenshots: storage tab (stock|other|placed), sinfo = (i) open
   if (st) LK.ui.storageTab = st[1];
@@ -803,7 +869,8 @@ LK.boot = function () {
   const pm = /panel=(\w+)/.exec(location.hash);
   const fsm = /fs=([\d.]+)/.exec(location.hash);   // dev/screenshots: text size
   if (fsm) LK.setFontScale(+fsm[1]);
-  if (pm) { if (pm[1] === 'build') LK.ui.toggleBuild(); else if (pm[1] === 'shop') { if (LK.merchantList().length) { LK.ui.openShop(LK.state.player, LK.merchantList()[0]); if (/shoptab=sell/.test(location.hash)) { LK.ui.shopTab = 'sell'; LK.ui.renderPanel(); } } } else LK.ui.toggle(pm[1]); }
+  const bf = /bfurn=(\w+)/.exec(location.hash);   // dev/screenshots: panel=build,bfurn=KEY = placing that furniture (the bar folded)
+  if (pm) { if (pm[1] === 'build') { LK.ui.toggleBuild(); if (bf) { LK.state.furn[bf[1]] = Math.max(2, LK.state.furn[bf[1]] || 0); LK.ui.build.furn = bf[1]; LK.ui.build.mini = true; LK.ui.renderBuildBar(); } } else if (pm[1] === 'shop') { if (LK.merchantList().length) { LK.ui.openShop(LK.state.player, LK.merchantList()[0]); if (/shoptab=sell/.test(location.hash)) { LK.ui.shopTab = 'sell'; LK.ui.renderPanel(); } } } else LK.ui.toggle(pm[1]); }
   if (/gopts/.test(location.hash) && LK.ui.panel === 'game') { LK.ui.gameView = 'options'; LK.ui.renderPanel(); }   // dev/screenshots: Options page
   requestAnimationFrame(LK.loop);
 };

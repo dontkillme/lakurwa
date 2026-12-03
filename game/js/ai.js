@@ -72,6 +72,7 @@ LK.deliverOrder = function (o, worker) {
     if (like > 0) tip = Math.round(r.price * LK.TIP.max * Math.min(100, worker.skills.vendor) / 100 * 10) / 10;
     if (tip >= 0.5) { S.money += tip; S.today.income += tip; S.today.tips = (S.today.tips || 0) + tip; worker.gainXp('vendor', 0.15); } else tip = 0;
   }
+  if (LK.ghoulTip) tip += LK.ghoulTip(c, r);                   // regular ghouls tip well, whoever serves them (ghouls.js)
   LK.fx.push({ type: 'money', x: c.x, y: c.y, t: 1.2, text: '+' + r.price + (bonus ? ' (+' + bonus + ' bonus)' : '') + (tip ? ' (+' + LK.fmt(tip) + ' ' + LK.t('label.tip') + ')' : '') });
   // satisfaction
   const pref = LK.prefScore(c.prefs, r);
@@ -135,6 +136,7 @@ LK.damageObject = function (o, amount) {
 LK.destroyObject = function (o) {
   const S = LK.state, w = S.world, def = LK.FURNITURE[o.type] || { name: o.type };
   if (o.queue && LK.benchRefundAll) LK.benchRefundAll(o);   // a workbench: its queue goes back into the storage
+  if (o.still && LK.stillRefund) LK.stillRefund(o);         // a distiller: running batch + drinks waiting into the storage
   w.removeObject(o);
   w.decals.push({ x: o.x, y: o.y, type: 'debris', t: 0 });
   for (const c of S.chars) {
@@ -503,10 +505,11 @@ LK.securityAI = function (c) {
   const downThief = S.chars.find(o => LK.canCallOrder(o) && !busy.has(o));
   if (downThief) { c.job = LK.newJob('callOrder', { thief: downThief, tries: 0 }); return true; }
   // a fight is going on
-  const aggressors = S.chars.filter(o => o.kind === 'client' && o.hostile && o.active && w.isBar(o.tx, o.ty) || (o.kind === 'client' && o.hostile && o.hostile.isStaff() && o.active));
+  const aggressors = S.chars.filter(o => o.kind === 'client' && o.hostile && o.active && w.isBar(o.tx, o.ty) || (o.kind === 'client' && o.hostile && o.hostile.isStaff() && o.active) ||
+    (LK.feralOn(o) && o.active && LK.dist(o.x, o.y, c.x, c.y) < 15));   // a feral ghoul: anywhere near, even between two attacks
   if (aggressors.length) {
-    // build the ring if we own ring poles
-    const ringF = aggressors.find(a => a.hostile && a.hostile.kind !== 'player' && a.hostile !== c && !a.thief && !a.hostile.thief);
+    // build the ring if we own ring poles (never for a feral ghoul)
+    const ringF = aggressors.find(a => a.hostile && a.hostile.kind !== 'player' && a.hostile !== c && !a.thief && !a.hostile.thief && !LK.isFeral(a) && !LK.isFeral(a.hostile));
     if (ringF && !S.ring && (S.goods.ringpoles || 0) > 0 && !S.chars.some(o => o.job && o.job.type === 'ring')) {
       c.job = LK.newJob('ring', { fighter: ringF });
       return true;
@@ -525,10 +528,9 @@ LK.securityAI = function (c) {
   if (ko) {
     const ent = w.entrances()[0];
     if (ent) {
-      const route = w.route[0];
-      const [ox, oy] = ent.outside;
-      const ty = oy < route ? route - 1 : route + 1;
-      c.job = LK.newJob('drag', { victim: ko, dest: (x, y) => x === ox && y === ty && w.walkable(x, y) || (cheb(x, y, ox, ty) <= 1 && !w.isInside(x, y) && w.walkable(x, y)), hx: ox, hy: ty });
+      // out to the road nearest the entrance (next to it)
+      const [ox, oy] = ent.outside, [rx, ry] = w.nearestRoad(ox, oy) || [ox, oy];
+      c.job = LK.newJob('drag', { victim: ko, dest: (x, y) => cheb(x, y, rx, ry) <= 1 && !w.isInside(x, y) && w.walkable(x, y), hx: rx, hy: ry });
       return true;
     }
   }
@@ -583,6 +585,7 @@ LK.fightStep = function (c, dt) {
 };
 LK.onHit = function (a, t) {
   const S = LK.state;
+  if (LK.ghoulOnHit) LK.ghoulOnHit(a, t);                      // ferals snap when hit; a feral hitting a guest costs reputation
   if (t.climb && LK.thiefStopClimb) LK.thiefStopClimb(t);      // hit while climbing through a window: that's over
   if (t.kind === 'prophet') { LK.prophetHit(t); return; }      // he does not fight, he runs
   if (t.kind === 'merchant') { t.say(LK.t('say.merchantLeaving')); t.leaveAt = S.time; return; }
@@ -664,7 +667,8 @@ LK.fightDirector = function (dt) {
   S.brawlT = (S.brawlT || 0) - dt;
   if (S.brawlT <= 0) {
     S.brawlT = 1;
-    const loose = fighters.filter(c => !(S.ring && S.ring.ids.includes(c.id)) && c.kind === 'client' && !c.thief && !(c.hostile && c.hostile.thief));   // thief fights don't spread: guests step away
+    const loose = fighters.filter(c => !(S.ring && S.ring.ids.includes(c.id)) && c.kind === 'client' && !c.thief && !(c.hostile && c.hostile.thief) &&
+      !LK.isFeral(c) && !LK.isFeral(c.hostile));   // thief fights don't spread: guests step away; nobody joins a feral ghoul's attack
     const contained = S.chars.some(c => c.kind === 'employee' && c.task === 'security' && c.active && c.hostile);
     for (const f of loose) {
       if (S.simT - f.fightStart < 6 || contained) continue;   // fights older than 6 s spread
@@ -694,12 +698,8 @@ LK.stopChance = function () {
   const size = A.sizeMax * (1 - Math.exp(-Math.max(0, tiles - A.sizeFrom) / A.sizeScale));
   return { total: LK.clamp(rep + decor + size, A.min, A.max), rep, decor, size, decorN, tiles };
 };
-// forceThief: dev / tests - this guest is a thief and goes to the bar
-LK.makeClient = function (forceThief) {
-  const S = LK.state, w = S.world;
-  const fromW = Math.random() < 0.5;
-  const row = LK.pick(w.route);
-  const c = new LK.Char('client', { x: fromW ? 0 : w.W - 1, y: row });
+// what every guest has: tastes, mood, budget, patience, rounds (also used for ghouls, ghouls.js)
+LK.clientBasics = function (c) {
   c.prefs = LK.makePrefs();
   c.mood = LK.rint(50, 70);
   c.budget = LK.GUEST_BUDGET.min + Math.random() * (LK.GUEST_BUDGET.max - LK.GUEST_BUDGET.min);
@@ -707,11 +707,19 @@ LK.makeClient = function (forceThief) {
   c.rounds = Math.random() < 0.3 ? LK.rint(3, 6) : LK.rint(1, 2);
   c.longStay = c.rounds > 2;
   c.drunk = 0;
-  c.exitX = fromW ? w.W - 1 : 0; c.exitY = LK.pick(w.route);
+};
+// forceThief: dev / tests - this guest is a thief and goes to the bar
+LK.makeClient = function (forceThief) {
+  const S = LK.state, w = S.world;
+  // in at a random entry point, on his way to an exit away from it (roads: world.js)
+  const gate = LK.entryGate();
+  const c = new LK.Char('client', { x: gate.x, y: gate.y });
+  LK.clientBasics(c);
+  LK.setExit(c, LK.passExit(gate));
   const ent = w.entrances()[0];
   const wantStop = ent && (forceThief || Math.random() < LK.stopChance().total) && w.objsWithTag('counter', true).length;
-  if (wantStop && c.goTo(ent.inside[0], ent.inside[1])) { c.ai = { state: 'toBar' }; if (forceThief || Math.random() < LK.THIEF.chance) LK.makeThief(c); }
-  else { c.goTo(c.exitX, c.exitY); c.ai = { state: 'travel' }; }
+  if (wantStop && c.goRoad(ent.inside[0], ent.inside[1])) { c.ai = { state: 'toBar' }; if (forceThief || Math.random() < LK.THIEF.chance) LK.makeThief(c); }
+  else { c.goExit(); c.ai = { state: 'travel' }; }
   S.chars.push(c);
   return c;
 };
@@ -729,6 +737,7 @@ LK.clientLeave = function (c) {
     S.today.clients++;
     if (LK.maybeGiftPlan) LK.maybeGiftPlan(c);               // a happy guest may leave a plan (craft.js)
   }
+  LK.leaveByNearest(c);                                       // home by the nearest exit
   c.ai = { state: 'toExit' };
   c.path = [];
 };
@@ -800,6 +809,7 @@ LK.startPiss = function (c, table, tent) {
 LK.clientAI = function (c, dt) {
   const S = LK.state, w = S.world, a = c.ai;
   if (!c.active) return;
+  if (c.ghoul === 'feral' && LK.feralAI(c, dt)) return;       // a feral ghoul that snapped (ghouls.js)
   if (c.hostile) { c.dodge = null; LK.fightStep(c, dt); return; }
   if (c.dodge) { LK.dodgeAI(c, dt); return; }                 // stepping away from a thief fight (thief.js)
   if (c.thief && LK.thiefAI(c, dt)) return;                   // thieves (thief.js)
@@ -825,14 +835,14 @@ LK.clientAI = function (c, dt) {
   switch (a.state) {
     case 'travel':
       if (!c.path.length) {
-        if (cheb(c.tx, c.ty, c.exitX, c.exitY) <= 1) { c.kind = 'gone'; return; }
-        if (!c.goTo(c.exitX, c.exitY)) c.kind = 'gone';
+        if (LK.atExit(c)) { c.kind = 'gone'; return; }
+        if (!c.goExit()) c.kind = 'gone';
       }
       break;
     case 'toBar':
       if (!c.path.length) {
         if (w.isBar(c.tx, c.ty)) { a.state = 'seek'; c.visited = true; LK.maybeRentTent(c); }
-        else { c.goTo(c.exitX, c.exitY); a.state = 'travel'; }
+        else { c.goExit(); a.state = 'travel'; }
       }
       break;
     case 'seek': {
@@ -912,8 +922,8 @@ LK.clientAI = function (c, dt) {
       break;
     case 'toExit':
       if (!c.path.length) {
-        if (cheb(c.tx, c.ty, c.exitX, c.exitY) <= 1 || c.tx === 0 || c.tx === w.W - 1) { c.kind = 'gone'; return; }
-        if (!c.goTo(c.exitX, c.exitY)) { c.failExit = (c.failExit || 0) + 1; if (c.failExit > 3) c.kind = 'gone'; }
+        if (LK.atExit(c)) { c.kind = 'gone'; return; }
+        if (!c.goExit()) { c.failExit = (c.failExit || 0) + 1; if (c.failExit > 3) c.kind = 'gone'; }
       }
       break;
     case 'leaving': LK.clientLeave(c); break;
@@ -961,7 +971,9 @@ LK.nearMerchant = function (c, range) {
 };
 // where the next merchant stands: the map's merchant spot, else the nearest free outside tile 2+ tiles from the others
 LK.merchantSpotFor = function () {
-  const w = LK.state.world, sp = w.def.merchantSpot || { x: 1, y: w.route[0] };
+  const w = LK.state.world, ms = w.def.merchantSpot, ent = w.entrances()[0];
+  const near = !ms && ent ? w.nearestRoad(ent.outside[0], ent.outside[1]) : null;     // no spot on the map: by the road near the entrance
+  const sp = ms || (near ? { x: near[0], y: near[1] } : { x: 1, y: w.route[0] });
   const taken = LK.merchantList().map(m => m.spot).filter(Boolean);
   const free = (x, y) => w.inb(x, y) && w.walkable(x, y) && !w.isBar(x, y) && !w.objAt(x, y) &&
     taken.every(([tx, ty]) => Math.max(Math.abs(tx - x), Math.abs(ty - y)) >= 2);
@@ -981,10 +993,11 @@ LK.spawnMerchant = function () {
   const used = new Set(list.map(m => m.look));
   const look = LK.MERCHANT_LOOKS.findIndex((l, i) => !used.has(i)), L = LK.MERCHANT_LOOKS[Math.max(0, look)];
   const names = LK.tList('name.merchants');
-  const m = new LK.Char('merchant', { name: names[Math.max(0, look) % names.length], sheet: L.sheet, female: !!L.female, hue: L.hue, x: 0, y: w.route[0], str: 8, sta: 8, skills: { fighting: 40 } });
+  const gate = LK.entryGate();
+  const m = new LK.Char('merchant', { name: names[Math.max(0, look) % names.length], sheet: L.sheet, female: !!L.female, hue: L.hue, x: gate.x, y: gate.y, str: 8, sta: 8, skills: { fighting: 40 } });
   m.recalc(); m.hp = m.maxHp;
   m.look = Math.max(0, look); m.spot = spot;
-  m.goTo(spot[0], spot[1]);
+  m.goRoad(spot[0], spot[1]);
   m.shop = null; m.state = 'arrive'; m.leaveAt = S.time + M.stay;
   list.push(m); S.chars.push(m);
   LK.log(LK.t(list.length > 1 ? 'log.merchantAnother' : 'log.merchantComing', { name: m.name }), 'good');
@@ -1011,9 +1024,9 @@ LK.merchantAI = function (dt) {
     if (m.state === 'wait') {
       if (!m.restockDone) LK.startRestock(m);
       if (Math.random() < dt * 0.05) m.say(LK.t('say.merchantAd'), 3);
-      if (S.time >= m.leaveAt) { m.state = 'leave'; m.goTo(w.W - 1, w.route[0]); m.say(LK.t('say.seeYou')); if (LK.ui) LK.ui.closeShop(m); }
+      if (S.time >= m.leaveAt) { m.state = 'leave'; LK.leaveByNearest(m); m.goExit(); m.say(LK.t('say.seeYou')); if (LK.ui) LK.ui.closeShop(m); }
     }
-    if (m.state === 'leave' && !m.path.length) m.kind = 'gone';
+    if (m.state === 'leave' && !m.path.length) { if (LK.atExit(m) || !m.goExit() || m.failExit > 3) m.kind = 'gone'; else m.failExit = (m.failExit || 0) + 1; }
   }
   if (list.some(m => m.kind === 'gone' || !S.chars.includes(m))) S.merchants = list.filter(m => m.kind !== 'gone' && S.chars.includes(m));
 };
@@ -1028,4 +1041,5 @@ LK.spawner = function (dt) {
   const rate = hf * (0.04 + S.rep * 0.0009);
   let clients = 0; for (const c of S.chars) if (c.kind === 'client') clients++;
   if (clients < 28 && Math.random() < rate * dt) LK.makeClient();
+  if (LK.ghoulSpawner) LK.ghoulSpawner();                     // a group of ghouls now and then (ghouls.js)
 };

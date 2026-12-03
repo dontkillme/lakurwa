@@ -65,8 +65,7 @@ LK.sendForSupplies = function (c, money, roll) {
   if (c.dragging) LK.dropDrag(c);
   c.trip = { money, roll, minutes, list: need.drink.concat(need.food), drinks: need.drink.length > 0, food: need.food.length > 0,
     state: 'leaving', back: S.time + minutes };
-  const ex = c.tx < w.W / 2 ? 0 : w.W - 1;
-  if (!c.goTo(ex, w.route[0])) c.goTo(w.W - 1 - ex, w.route[0]);
+  LK.leaveByNearest(c); c.goExit();                         // out by the nearest exit, along the road (world.js)
   c.say(LK.t('say.supplyGo'), 2.5);
   LK.log(LK.t('log.supplyGo', { name: c.name, money, time: LK.fmtMinutes(minutes), back: LK.supplyBackText(c) }), 'warn');
   return { ok: true };
@@ -107,12 +106,12 @@ LK.supplyUpdate = function () {
   for (const c of S.chars) {
     const t = c.trip;
     if (!t) continue;
-    // away only once he is on his feet at the map edge (knocked out on the way: he lies there; awake again, walks on - supplyAI)
-    if (t.state === 'leaving' && !c.path.length && c.active && (c.tx === 0 || c.tx === w.W - 1)) { t.state = 'away'; c.away = true; c.path = []; }
+    // away only once he is on his feet at his exit (knocked out on the way: he lies there; awake again, walks on - supplyAI)
+    if (t.state === 'leaving' && !c.path.length && c.active && LK.atExit(c)) { t.state = 'away'; c.away = true; c.path = []; }
     else if (t.state === 'away' && S.time >= t.back) {
       LK.doSupplyShopping(c);
       t.state = 'back'; c.away = false;
-      c.x = (c.tx < w.W / 2 ? 0 : w.W - 1) + 0.5; c.y = w.route[0] + 0.5; c.path = [];
+      LK.placeAtGate(c, w.nearestGate('entry', c.exitX, c.exitY) || LK.entryGate());   // back by the entry nearest the way he went
       c.say(LK.t('say.supplyBack'), 2.5);
     } else if (t.state === 'back' && w.room(c.tx, c.ty) === 'S' && !c.path.length) {
       if (c.load > 0) LK.unloadCargo(c);
@@ -127,9 +126,9 @@ LK.supplyUpdate = function () {
 LK.supplyAI = function (c) {
   const t = c.trip, w = LK.state.world;
   if (!t) return false;
-  if (t.state === 'leaving' && !c.path.length && c.tx !== 0 && c.tx !== w.W - 1) {   // stopped on the way (knocked out, dragged): walk on
-    const ex = c.tx < w.W / 2 ? 0 : w.W - 1;
-    if (!c.goTo(ex, w.route[0]) && !c.goTo(w.W - 1 - ex, w.route[0])) { t.state = 'away'; c.away = true; }   // no way out: off he goes anyway
+  if (t.state === 'leaving' && !c.path.length && !LK.atExit(c)) {   // stopped on the way (knocked out, dragged): walk on
+    LK.leaveByNearest(c);
+    if (!c.goExit()) { t.state = 'away'; c.away = true; }   // no way out: off he goes anyway
   }
   if (t.state === 'back' && !c.path.length && w.room(c.tx, c.ty) !== 'S') {
     const st = w.roomTiles('S').filter(([x, y]) => w.walkable(x, y) && !w.objAt(x, y));
