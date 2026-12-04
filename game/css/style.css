@@ -121,6 +121,10 @@ a.btn:hover { background: #5d4a33; }
 .splash .maprow { color: #c9b89a; font-size: calc(13px * var(--fs, 1)); }
 .splash .page { width: 100%; background: #241c14f0; border: 1px solid #7a6040; border-radius: 8px; padding: 14px 18px; text-align: left; overflow: auto; max-height: 64vh; }
 .splash .page h3 { color: #e8a640; margin: 12px 0 4px; }
+.splash .page .wnTitle { color: #e8a640; margin: 2px 0 0; font-size: calc(20px * var(--fs, 1)); }
+.splash .page .wnDate { color: #c9b89a; margin: 0 0 8px; font-size: calc(12px * var(--fs, 1)); }
+.splash .page .wnList { margin: 4px 0 8px; padding-left: 20px; } .splash .page .wnList li { margin: 4px 0; line-height: 1.35; }
+.splash .page .wnOlder summary { cursor: pointer; color: #e8a640; margin-top: 6px; }
 .splash .page a { color: #e8a640; }
 /* main menu → New game: map cards */
 .splash .page .mapCards { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(230px * var(--fs, 1)), 1fr)); gap: 8px; margin: 6px 0 10px; }

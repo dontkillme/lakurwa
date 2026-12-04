@@ -598,6 +598,7 @@ LK.boot = function () {
     $id('mInstall').onclick = () => LK.pwa && LK.pwa.install(); if (LK.pwa) LK.pwa.showButton();
   }
   $id('mAbout').onclick = () => LK.splashPage(LK.ui.aboutHTML(), 'about');
+  if ($id('mNews')) $id('mNews').onclick = () => LK.whatsNew.open();   // "What's new" (whatsnew.js)
   const langSel = $id('langSel');
   langSel.innerHTML = LK.languages().map(l => '<option value="' + l.code + '">' + l.name + '</option>').join('');
   langSel.value = LK.lang;
@@ -608,6 +609,7 @@ LK.boot = function () {
   LK.newGame();
   LK.showSplash(false);                    // main menu over a paused, slowly drifting map
   if (modded) LK.log(LK.t('log.testData'), 'warn');
+  if (LK.whatsNew) LK.whatsNew.maybeShow();                // a new version since the last visit: "What's new" opens once
   // dev helper: index.html#autostart skips the start screen, #demo also hires staff and fast-forwards
   if (/autostart|demo/.test(location.hash)) {
     LK.hideSplash();
@@ -934,6 +936,7 @@ LK.onLangChange = function () {
   LK.ui.refreshTexts();
   const sel = document.getElementById('langSel'); if (sel) sel.value = LK.lang;
   if (LK.splashPageKind === 'load') document.getElementById('mLoad').click();
+  else if (LK.splashPageKind === 'whatsnew') LK.splashPage(LK.whatsNew.html(), 'whatsnew');
   else if (LK.splashPageKind) LK.splashPage(LK.splashPageKind === 'help' ? LK.ui.helpHTML() : LK.ui.aboutHTML(), LK.splashPageKind);
 };
 window.addEventListener('load', () => { LK.startLang(); LK.consent.gate(() => { LK.startLang(); if (LK.pwa) LK.pwa.register(); LK.loadAssets(LK.boot); }); });

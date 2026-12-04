@@ -1,9 +1,10 @@
 // Written by tools/build.js: the files the service worker (sw.js) stores for offline play, and the build id.
-self.LK_BUILD = "1.0.0-653e7c2502";
+self.LK_BUILD = "1.0.0-d0e3e59a61";
 self.LK_FILES = ["css/style.css",
   "data/furniture.js",
   "data/items.js",
   "data/sprites.js",
+  "data/whatsnew.js",
   "icons/apple-touch-icon.png",
   "icons/favicon-32.png",
   "icons/icon-192.png",
@@ -42,6 +43,7 @@ self.LK_FILES = ["css/style.css",
   "js/thief.js",
   "js/touch.js",
   "js/ui.js",
+  "js/whatsnew.js",
   "js/world.js",
   "lang/en.js",
   "lang/index.js",
