@@ -1,7 +1,11 @@
 // La Kurwa - ghouls: travellers that come in groups of 2-3, not often.
-// Regular ghouls are ordinary guests who tip better. Feral ghouls look and walk the same (their sheets differ
-// only by faintly amber eyes - tools/make_ghoul_sheet.py), come in and sit down like guests, then snap and
+// Regular ghouls are ordinary guests who tip better (Kenney's zombie sheet). Feral ghouls look and walk the same (their
+// sheet differs only by orange-red instead of yellow eyes - tools/make_zombie_feral.py), come in and sit down like guests, then snap and
 // attack everybody: guests take more damage than staff, and every hit on a guest costs the bar reputation.
+// ROAMING ghouls (LK.ROAMER, at most 3 on the map): lone ferals that wander the land outside (not the road), go for
+// anybody who comes close, now and then wander into the bar and hunt there, and leave after a day or two. Security and
+// the altar's protector rat only go for a roamer while it is inside the bar (LK.ghoulInBar); hits outside the bar cost
+// no reputation.
 'use strict';
 
 LK.GHOUL = {
@@ -24,7 +28,23 @@ LK.GHOUL = {
   tip: [0.12, 0.25],         // a regular ghoul tips this share of the price when he likes it ...
   tipMeh: 0.05               // ... and this when he doesn't
 };
+LK.ROAMER = {
+  max: 3,                    // roaming ghouls on the map at the same time
+  firstAt: 1440 + 22 * 60,   // the first one: day 2 at 22:00 (game minutes)
+  every: [240, 720],         // then a try every 4-12 game hours (only while fewer than max roam)
+  life: [1080, 2880],        // game minutes on the map (18-48 h), then he leaves by an exit
+  aggro: 4,                  // tiles: outside the bar he goes for whoever comes this close
+  barChance: 0.03,           // per wandering decision outside: into the bar
+  barStay: [20, 45],         // s prowling inside before going out again (when nobody is to hit)
+  radius: 14,                // tiles: how far one wandering step goes
+  fighting: [30, 50]
+};
 LK.isGhoul = c => !!(c && c.ghoul);
+LK.isRoamer = c => !!(c && c.roamer);
+// security and the protector rat deal with a roaming ghoul only inside the bar (group ferals: anywhere near)
+LK.ghoulInBar = c => !LK.isRoamer(c) || LK.state.world.isBar(c.tx, c.ty);
+// a fighter c should let go of t: a roamer that left the bar and is not attacking c himself
+LK.roamerOutOfBounds = (c, t) => LK.isRoamer(t) && !LK.state.world.isBar(t.tx, t.ty) && t.hostile !== c;
 LK.isFeral = c => !!(c && c.ghoul === 'feral');
 LK.feralOn = c => LK.isFeral(c) && !!c.feral && !!c.feral.on && !c.feral.done;   // snapped and still hunting (done = beaten / bored, leaving)
 
@@ -72,12 +92,88 @@ LK.ghoulSpawner = function () {
   S.nextGhouls = S.time + LK.rint(G.every[0], G.every[1]);
 };
 
+// ---------- roaming ghouls ----------
+LK.roamers = () => LK.state.chars.filter(c => c.roamer && c.kind !== 'gone');
+// a lone feral at an entry point who leaves the road at once to roam; null when max already roam
+LK.spawnRoamer = function () {
+  const S = LK.state, R = LK.ROAMER, G = LK.GHOUL;
+  if (LK.roamers().length >= R.max) return null;
+  const gate = LK.entryGate(), female = Math.random() < 0.4;
+  const c = new LK.Char('client', { female, sheet: 'ghoul' + (female ? 'Female' : 'Male') + 'Feral', hue: 0, x: gate.x, y: gate.y,
+    str: LK.rint(G.str[0], G.str[1]), sta: LK.rint(G.sta[0], G.sta[1]), skills: { fighting: LK.rint(R.fighting[0], R.fighting[1]) } });
+  LK.clientBasics(c);
+  c.ghoul = 'feral'; c.roamer = true;
+  c.feral = { on: true, roam: true, idleT: 0, lookT: 0.5 };
+  c.visited = true; c.recorded = true;                           // never counts for the reputation as a guest
+  c.roamUntil = S.time + LK.rint(R.life[0], R.life[1]);
+  LK.placeAtGate(c, gate, 0);
+  LK.setExit(c, LK.passExit(gate));
+  c.ai = { state: 'feral' };
+  S.chars.push(c);
+  LK.log(LK.t('log.roamerSeen'), 'warn');
+  return c;
+};
+// called by LK.spawner (noSpawn in the tests switches it off)
+LK.roamerSpawner = function () {
+  const S = LK.state, R = LK.ROAMER;
+  if (S.nextRoamer == null) S.nextRoamer = Math.max(R.firstAt, S.time + 720);
+  if (S.time < S.nextRoamer || LK.intro) return;
+  LK.spawnRoamer();
+  S.nextRoamer = S.time + LK.rint(R.every[0], R.every[1]);
+};
+// a random walkable tile outside the bar within R.radius of c (null: none)
+// (a few random tries instead of scanning every outside tile of the map)
+function roamSpot(c) {
+  const w = LK.state.world, R = LK.ROAMER;
+  for (let i = 0; i < 24; i++) {
+    const x = c.tx + LK.rint(-R.radius, R.radius), y = c.ty + LK.rint(-R.radius, R.radius);
+    if (w.inb(x, y) && w.room(x, y) === '.' && w.walkable(x, y) && !w.objAt(x, y)) return [x, y];
+  }
+  return null;
+}
+// runs from LK.feralAI for roamers; false = the ordinary guest AI goes on (leaving)
+LK.roamerAI = function (c, dt) {
+  const S = LK.state, w = S.world, R = LK.ROAMER, F = c.feral;
+  if (c.frozen) return true;                                   // in the rat's bat scene (rats.js)
+  if (F.done) return false;
+  if (c.ai.state === 'toExit') { F.done = true; c.hostile = null; return false; }   // knocked out and woke up: leaves
+  const inBar = w.isBar(c.tx, c.ty);
+  if (inBar && !F.inBar) { F.inBar = true; F.barUntil = S.simT + LK.rint(R.barStay[0], R.barStay[1]); LK.log(LK.t('log.roamerIn', { name: c.name }), 'bad'); }
+  if (!inBar) F.inBar = false;
+  if (S.time > c.roamUntil && !c.hostile) { F.done = true; LK.clientLeave(c); return true; }   // time to move on
+  const t = c.hostile;
+  if (t && t.active && t.kind !== 'gone' && !t.inTent && (inBar || LK.dist(t.x, t.y, c.x, c.y) <= R.aggro * 2.5)) {   // outside: gives up a chase that runs away
+    F.idleT = 0;
+    LK.fightStep(c, dt);
+    if (c.attackCd > 0) F.attacked = true;
+    if (!c.hostile && t.active) (F.skip || (F.skip = {}))[t.id] = S.simT + 5;
+    return true;
+  }
+  c.hostile = null;
+  F.lookT -= dt;
+  if (F.lookT <= 0) {
+    F.lookT = 0.5;
+    const n = LK.feralTarget(c, inBar ? LK.GHOUL.huntRange : R.aggro);
+    if (n) { c.hostile = n; F.idleT = 0; if (Math.random() < 0.4) c.say(LK.t('say.feralGrowl'), 1.2); return true; }
+  }
+  // nobody to hit: wander
+  if (!c.path.length && Math.random() < dt * 0.5) {
+    const ent = w.entrances()[0];
+    if (inBar) {
+      if (S.simT > F.barUntil && ent) c.goTo(ent.outside[0], ent.outside[1]);   // out again
+      else { const p = w.randomFree('B', (x, y) => w.walkable(x, y)); if (p) c.goTo(p[0], p[1]); }
+    } else if (ent && Math.random() < R.barChance) c.goTo(ent.inside[0], ent.inside[1]);
+    else { const p = roamSpot(c); if (p) c.goTo(p[0], p[1]); }
+  }
+  return true;
+};
+
 // ---------- feral ghouls ----------
 // whom a feral goes for: the nearest active person within huntRange - guests, staff, the owner, merchants,
 // the prophet; never another feral, the Order, rats, or someone in a tent / away
-LK.feralTarget = function (c) {
+LK.feralTarget = function (c, range) {
   const S = LK.state, G = LK.GHOUL, F = c.feral || {};
-  let best = null, bd = G.huntRange;
+  let best = null, bd = range || G.huntRange;
   for (const o of S.chars) {
     if (o === c || !o.active || o.invulnerable || o.inTent || LK.isFeral(o)) continue;
     if (o.kind !== 'client' && o.kind !== 'employee' && o.kind !== 'player' && o.kind !== 'merchant' && o.kind !== 'prophet') continue;
@@ -109,6 +205,7 @@ LK.feralSnap = function (c, first) {
 LK.feralAI = function (c, dt) {
   const S = LK.state, w = S.world, G = LK.GHOUL;
   const F = c.feral || (c.feral = { on: false, snapAt: S.simT + G.snapLate[0] });
+  if (c.roamer) return LK.roamerAI(c, dt);
   if (!F.on) {
     if (F.hold) return false;                                  // dev / screenshots: keeps pretending until LK.feralSnap
     // passing for a guest: once inside the bar he snaps within seconds
@@ -156,7 +253,7 @@ LK.feralBatTarget = function (r) {
   const hit = r.batRound ? r.batRound.hit.concat(r.batRound.skip || []) : null;
   let best = null, bd = 1e9;
   for (const c of LK.state.chars) {
-    if (!LK.feralOn(c) || !c.active || !c.feral.attacked || c.frozen || (hit && hit.includes(c.id))) continue;
+    if (!LK.feralOn(c) || !c.active || !c.feral.attacked || c.frozen || !LK.ghoulInBar(c) || (hit && hit.includes(c.id))) continue;
     const d = LK.dist(c.x, c.y, r.x, r.y);
     if (d < bd) { bd = d; best = c; }
   }
@@ -170,13 +267,14 @@ LK.ghoulOnHit = function (a, t) {
   const S = LK.state;
   if (LK.isFeral(t) && !LK.feralOn(t) && t.active) LK.feralSnap(t, a);   // poke a feral and find out
   if (!LK.feralOn(a) || t.kind !== 'client' || LK.isFeral(t)) return;
+  if (a.roamer && !S.world.isBar(t.tx, t.ty)) return;          // a roamer out on the land: not your bar's fault
   // a guest attacked in your bar: the word gets around
   S.rep = LK.clamp(S.rep - LK.GHOUL.repHit, 0, 100);
   t.mood = Math.min(t.mood, 20);
   if (!a.feral.logged) { a.feral.logged = true; LK.log(LK.t('log.feralGuests', { name: a.name }), 'bad'); }
 };
 LK.ghoulOnKO = function (c, by) {
-  if (LK.feralOn(by) && c.kind === 'client' && !LK.isFeral(c)) LK.state.rep = LK.clamp(LK.state.rep - LK.GHOUL.repKO, 0, 100);
+  if (LK.feralOn(by) && c.kind === 'client' && !LK.isFeral(c) && !(by.roamer && !LK.state.world.isBar(c.tx, c.ty))) LK.state.rep = LK.clamp(LK.state.rep - LK.GHOUL.repKO, 0, 100);
 };
 // a regular ghoul's tip when served (on top of the bartender's tips); returns the amount
 LK.ghoulTip = function (c, r) {

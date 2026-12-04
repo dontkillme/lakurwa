@@ -36,7 +36,13 @@ LK.timeText = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStar
 LK.stillOutCount = o => Object.values(LK.stillState(o).out).reduce((a, n) => a + n, 0);
 LK.stillHasInputs = r => Object.entries(r.in || {}).every(([k, n]) => (LK.state.stock[k] || 0) >= n - 1e-6);
 // the next recipe to make: the queue first, then the auto recipe
-LK.stillNext = o => { const s = LK.stillState(o); return s.queue[0] || s.auto || null; };
+// (recipes that no longer exist - changed data, another map - are dropped here)
+LK.stillNext = o => {
+  const s = LK.stillState(o), ok = id => LK.stillRecipeOk(LK.stillRecipe(o, id));
+  if (s.queue.some(id => !ok(id))) s.queue = s.queue.filter(ok);
+  if (s.auto && !ok(s.auto)) s.auto = null;
+  return s.queue[0] || s.auto || null;
+};
 // what it is doing: 'busy' | 'done' (waiting to be collected) | 'ready' (can start) | 'noInputs' | 'idle'
 LK.stillStatus = function (o) {
   const s = LK.stillState(o);
@@ -67,7 +73,7 @@ LK.stillUpdate = function (dt) {
     s.cur.t += dt;
     if (s.cur.t < s.cur.time) continue;
     const r = LK.stillRecipe(o, s.cur.r);
-    if (r) for (const [k, n] of Object.entries(r.out)) s.out[k] = Math.round(((s.out[k] || 0) + n) * 10) / 10;
+    if (r && LK.stillRecipeOk(r)) for (const [k, n] of Object.entries(r.out)) s.out[k] = Math.round(((s.out[k] || 0) + n) * 10) / 10;
     LK.log(LK.t('log.stillDone', { name: LK.furnName(o.type), what: LK.amountText(r ? r.out : {}) }), 'good');
     s.cur = null;
     LK.stillChanged(o);
@@ -131,7 +137,7 @@ LK.stillLabel = function (o) {
 
 // ---------- actions (produce.js runs them: job 'objAction'; maintenance staff do them when nothing needs fixing) ----------
 LK.OBJ_ACTIONS.stillCollect = {
-  staff: true, work: LK.STILL.collectWork, skill: 'tinkering',
+  staff: true, work: LK.STILL.collectWork, skill: 'tinkering', stores: o => Math.ceil(LK.stillOutCount(o)),
   label: o => LK.t('act.stillCollect', { what: LK.amountText(LK.stillState(o).out) }),
   can: o => !!o.built && LK.isStill(o) && LK.stillOutCount(o) > 0,
   run: (o, c) => LK.stillCollect(o, c)

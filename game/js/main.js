@@ -59,85 +59,109 @@ LK.onWake = function (c) {
 };
 
 // ---------------- player interaction (E / U) ----------------
+// E acts on the SELECTED FIELD first: the tile under the mouse (touch: the faced tile) when it is the owner's own tile
+// or a neighbour with no wall between (LK.eTarget). Only when nothing there can be used, the nearest usable thing
+// around him (the second pass, no target) - so E still works with the mouse somewhere else.
+LK.eTarget = function (p) {
+  const h = LK.mouseTile && LK.mouseTile();
+  if (!h || !p) return null;
+  if (h[0] === p.tx && h[1] === p.ty) return h;
+  return LK.openNeighbour(p.tx, p.ty, h[0], h[1]) ? h : null;
+};
 LK.interact = function (p) {
-  const S = LK.state, w = S.world;
   if (!p.active) return;
   if (p.dragging) { LK.dropDrag(p); p.say(LK.t('say.drop')); return; }
   if (p.job) LK.dropJob(p);
+  const T = p === LK.state.player ? LK.eTarget(p) : null;
+  if (T && LK.interactScan(p, T)) return;
+  if (LK.interactScan(p, null)) return;
+};
+// one pass of E: T = [x, y] → only what is on that field; null → anything next to p. true = something was done
+LK.interactScan = function (p, T) {
+  const S = LK.state, w = S.world;
+  const onT = c => !T || (c.tx === T[0] && c.ty === T[1]);                    // a character on the field
+  const tileT = (x, y) => !T || (x === T[0] && y === T[1]);                   // a decal on the field
+  const objT = T ? LK.objOnTile(T[0], T[1]) : null;
+  const isT = o => !T || o === objT;                                          // an object on the field (any of its tiles)
   // the crazy prophet (a hint) or the merchant (the shop): whoever is closer
-  const pr = S.chars.find(c => c.kind === 'prophet' && c.active && LK.dist(c.x, c.y, p.x, p.y) < 2.2);
-  const mer = LK.nearMerchant(p, 2.5);
-  if (pr && (!mer || LK.dist(pr.x, pr.y, p.x, p.y) <= LK.dist(mer.x, mer.y, p.x, p.y))) { pr.faceTo(p.x, p.y); LK.prophetSay(pr, true); return; }
-  if (mer) { LK.ui.openShop(p, mer); return; }
+  const pr = S.chars.find(c => c.kind === 'prophet' && c.active && onT(c) && LK.dist(c.x, c.y, p.x, p.y) < 2.2);
+  let mer = LK.nearMerchant(p, 2.5);
+  if (mer && !onT(mer)) mer = null;
+  if (pr && (!mer || LK.dist(pr.x, pr.y, p.x, p.y) <= LK.dist(mer.x, mer.y, p.x, p.y))) { pr.faceTo(p.x, p.y); LK.prophetSay(pr, true); return true; }
+  if (mer) { LK.ui.openShop(p, mer); return true; }
   // deliver what we carry
-  if (p.carry) {
+  if (p.carry && onT(p.carry.client)) {
     const o = p.carry;
-    if (LK.canReach(p, o.client)) { LK.deliverOrder(o, p); return; }
+    if (LK.canReach(p, o.client)) { LK.deliverOrder(o, p); return true; }
     p.job = LK.newJob('deliver', { order: o, phase: 'carry' });
-    return;
+    return true;
   }
   // a knocked-out thief: call the Order of the Holy Flame to take him away (reward)
-  const thief = S.chars.find(c => LK.canCallOrder(c) && LK.dist(c.x, c.y, p.x, p.y) < 1.8);
-  if (thief) { LK.callArrest(thief, p); return; }
+  const thief = S.chars.find(c => LK.canCallOrder(c) && onT(c) && LK.dist(c.x, c.y, p.x, p.y) < 1.8);
+  if (thief) { LK.callArrest(thief, p); return true; }
   // drag an unconscious person
-  const ko = S.chars.find(c => c !== p && c.ko > 0 && !c.dragBy && LK.dist(c.x, c.y, p.x, p.y) < 1.6);
-  if (ko) { LK.startDrag(p, ko); p.say(LK.t('say.dragKo', { name: ko.name.split(' ')[0] })); return; }
+  const ko = S.chars.find(c => c !== p && c.ko > 0 && !c.dragBy && onT(c) && LK.dist(c.x, c.y, p.x, p.y) < 1.6);
+  if (ko) { LK.startDrag(p, ko); p.say(LK.t('say.dragKo', { name: ko.name.split(' ')[0] })); return true; }
   // a guest next to us is waiting to order: take it right here
-  const guest = S.orders.filter(o => o.state === 'placed' && !o.worker && o.client.active && LK.dist(o.client.x, o.client.y, p.x, p.y) < 1.8 && LK.canReach(p, o.client))   // not through a wall
+  const guest = S.orders.filter(o => o.state === 'placed' && !o.worker && o.client.active && onT(o.client) && LK.dist(o.client.x, o.client.y, p.x, p.y) < 1.8 && LK.canReach(p, o.client))   // not through a wall
     .sort((a, b) => LK.dist(a.client.x, a.client.y, p.x, p.y) - LK.dist(b.client.x, b.client.y, p.x, p.y))[0];
-  if (guest) { guest.worker = p; p.job = LK.newJob('serve', { order: guest, phase: 'takeHere' }); return; }
+  if (guest) { guest.worker = p; p.job = LK.newJob('serve', { order: guest, phase: 'takeHere' }); return true; }
   // a dead rat next to us: pick it up (rat meat, carried into the storage)
-  const deadRat = w.decals.filter(d => LK.isDeadRat(d) && Math.max(Math.abs(d.x - p.tx), Math.abs(d.y - p.ty)) <= 1)
+  const deadRat = w.decals.filter(d => LK.isDeadRat(d) && tileT(d.x, d.y) && Math.max(Math.abs(d.x - p.tx), Math.abs(d.y - p.ty)) <= 1)
     .sort((a, b) => LK.dist(a.fx, a.fy, p.x, p.y) - LK.dist(b.fx, b.fy, p.x, p.y))[0];
-  if (deadRat) { p.job = LK.newJob('fix', { target: deadRat, decal: true }); return; }
+  if (deadRat) { p.job = LK.newJob('fix', { target: deadRat, decal: true }); return true; }
   // outside the bar: the item under the mouse next to us - take it, or a menu when it has more actions
   const item = LK.pointedItem(p);
-  if (item) {
+  if (item && isT(item)) {
     const acts = LK.itemActions(item);
-    if (acts.length === 1) { LK.doItemAction(p, item, acts[0]); return; }
-    if (acts.length > 1) { LK.ui.openItemMenu(p, item, acts); return; }
-    if (LK.idleObjSay(p, item, true)) return;                 // a well with nothing in it / a tree without an axe: say so (never pick it up)
+    if (acts.length === 1) { LK.doItemAction(p, item, acts[0]); return true; }
+    if (acts.length > 1) { LK.ui.openItemMenu(p, item, acts); return true; }
+    if (LK.idleObjSay(p, item, true)) return true;            // a well with nothing in it / a tree without an axe: say so (never pick it up)
   }
   // a tool in hand (axe, pickaxe, sledgehammer): the wall outside the bar next to us, towards the selected field (harvest.js)
-  if (LK.tryHarvestWall && LK.tryHarvestWall(p)) return;
+  if (LK.tryHarvestWall && LK.tryHarvestWall(p)) return true;
   // the rat altar: put a bottle of orzechówka on it
-  if (LK.stockAltar(p)) return;
+  if (T) { if (objT && LK.FURNITURE[objT.type] && LK.FURNITURE[objT.type].tags.includes('ratAltar') && LK.stockAltar(p, objT)) return true; }
+  else if (LK.stockAltar(p)) return true;
+  const besideP = o => LK.isBeside(p, o) || (o.x === p.tx && o.y === p.ty) || LK.openNeighbour(p.tx, p.ty, o.x, o.y);   // never through a wall
   // a special action on something right next to us (gather water…) - without pointing at it
-  const special = LK.objActions && w.objects.find(o => !(LK.isStill && LK.isStill(o)) && LK.objActions(o, p).length && (LK.isBeside(p, o) || (o.x === p.tx && o.y === p.ty) || LK.openNeighbour(p.tx, p.ty, o.x, o.y)));
-  if (special) { LK.startObjAction(p, special, LK.objActions(special, p)[0]); return; }
-  const idle = w.objects.find(o => (LK.FURNITURE[o.type] || {}).actions && !(LK.isStill && LK.isStill(o)) && (LK.isBeside(p, o) || LK.openNeighbour(p.tx, p.ty, o.x, o.y)));
-  if (idle && LK.idleObjSay(p, idle)) return;
-  const near = tag => w.objsWithTag(tag, true).filter(o => LK.isBeside(p, o) || (o.x === p.tx && o.y === p.ty) || LK.openNeighbour(p.tx, p.ty, o.x, o.y))[0];   // never through a wall
+  const special = LK.objActions && w.objects.find(o => isT(o) && !(LK.isStill && LK.isStill(o)) && LK.objActions(o, p).length && besideP(o));
+  if (special) { LK.startObjAction(p, special, LK.objActions(special, p)[0]); return true; }
+  const idle = w.objects.find(o => isT(o) && (LK.FURNITURE[o.type] || {}).actions && !(LK.isStill && LK.isStill(o)) && (LK.isBeside(p, o) || LK.openNeighbour(p.tx, p.ty, o.x, o.y)));
+  if (idle && LK.idleObjSay(p, idle)) return true;
+  const near = tag => w.objsWithTag(tag, true).filter(o => isT(o) && besideP(o))[0];
   const counter = near('counter');
   if (counter) {
     // 1. mix a drink that was already taken (own tray first, oldest first)
     const mix = S.orders.filter(o => o.state === 'bar' && !o.worker && o.client.active).sort((a, b) => (b.takenBy === p) - (a.takenBy === p) || a.id - b.id)[0];
-    if (mix) { mix.worker = p; p.job = LK.newJob('serve', { order: mix, counter, phase: 'taken', skipTake: true }); return; }
+    if (mix) { mix.worker = p; p.job = LK.newJob('serve', { order: mix, counter, phase: 'taken', skipTake: true }); return true; }
     // 2. take the order of a guest sitting at the counter
     const o = S.orders.filter(o => o.state === 'placed' && !o.worker && LK.canReach(p, o.client)).sort((a, b) => a.id - b.id)[0];
-    if (o) { o.worker = p; p.job = LK.newJob('serve', { order: o, phase: 'takeHere' }); return; }
+    if (o) { o.worker = p; p.job = LK.newJob('serve', { order: o, phase: 'takeHere' }); return true; }
   }
   const stove = near('cook');
   if (stove) {
     const o = S.orders.find(o => o.state === 'kitchen' && !o.worker);
-    if (o) { o.worker = p; o.state = 'cooking-wait'; p.job = LK.newJob('cook', { order: o, stove }); return; }
+    if (o) { o.worker = p; o.state = 'cooking-wait'; p.job = LK.newJob('cook', { order: o, stove }); return true; }
   }
   // the workbench: its window (queue, plans, recycling)
   const bench = near('workbench');
-  if (bench && LK.ui.openBench) { LK.ui.openBench(bench); return; }
+  if (bench && LK.ui.openBench) { LK.ui.openBench(bench); return true; }
   // a distiller: its window (recipes, queue, auto, collect / start) - stills.js
   const still = near('still');
-  if (still && LK.ui.openStill) { LK.ui.openStill(still); return; }
+  if (still && LK.ui.openStill) { LK.ui.openStill(still); return true; }
   // build / repair / clean something next to us
   for (const o of w.objects) {
-    if (Math.max(Math.abs(o.x - p.tx), Math.abs(o.y - p.ty)) > 1) continue;
-    if (!o.built || o.hp < 100 || o.dirty) { p.job = LK.newJob('fix', { target: o }); return; }
+    if (!isT(o) || Math.max(Math.abs(o.x - p.tx), Math.abs(o.y - p.ty)) > 1) continue;
+    if (!o.built || o.hp < 100 || o.dirty) { p.job = LK.newJob('fix', { target: o }); return true; }
   }
-  const dec = w.decals.find(d => Math.max(Math.abs(d.x - p.tx), Math.abs(d.y - p.ty)) <= 1);
-  if (dec) { p.job = LK.newJob('fix', { target: dec, decal: true }); return; }
+  const dec = w.decals.find(d => tileT(d.x, d.y) && Math.max(Math.abs(d.x - p.tx), Math.abs(d.y - p.ty)) <= 1);
+  if (dec) { p.job = LK.newJob('fix', { target: dec, decal: true }); return true; }
+  if (T) return false;                                         // nothing on the selected field: the second pass looks around
   if (counter) p.say(LK.t('say.noOrders'));
   else if (stove) p.say(LK.t('say.nothingToCook'));
   else p.say(LK.t('say.nothingHere'), 1.2);
+  return true;
 };
 
 // ---------------- items outside the bar (E with the mouse on the item's tile) ----------------
@@ -569,6 +593,10 @@ LK.boot = function () {
   $id('mResume').onclick = () => LK.hideSplash();
   $id('mIntro').onclick = () => LK.introStart();
   $id('mHelp').onclick = () => LK.splashPage(LK.ui.helpHTML(), 'help');
+  if ($id('mInstall')) {                                   // PWA (pwa.js); dev/screenshots: #installshot fakes the browser's install offer
+    if (LK.pwa && /installshot/.test(location.hash)) LK.pwa.deferred = { prompt() {}, userChoice: Promise.resolve({ outcome: 'dismissed' }) };
+    $id('mInstall').onclick = () => LK.pwa && LK.pwa.install(); if (LK.pwa) LK.pwa.showButton();
+  }
   $id('mAbout').onclick = () => LK.splashPage(LK.ui.aboutHTML(), 'about');
   const langSel = $id('langSel');
   langSel.innerHTML = LK.languages().map(l => '<option value="' + l.code + '">' + l.name + '</option>').join('');
@@ -812,6 +840,24 @@ LK.boot = function () {
     if (/recycle/.test(location.hash)) LK.ui.benchTab = 'recycle';
     LK.ui.openBench(b); LK.centerOn(t[0], t[1]); LK.follow = false; LK.ui.setSpeed(0);
   }
+  if (/roamshot/.test(location.hash)) {   // dev/screenshots: three roaming ghouls - two outside near the entrance, one inside the bar (ghouls.js)
+    const S = LK.state, w = S.world, ent = w.entrances()[0];
+    S.chars = S.chars.filter(c => c.kind !== 'merchant');
+    const out = w.roomTiles('.').filter(([x, y]) => w.walkable(x, y) && !w.objAt(x, y) && LK.dist(x, y, ent.outside[0], ent.outside[1]) < 5 && LK.dist(x, y, ent.outside[0], ent.outside[1]) > 2);
+    const rs = [LK.spawnRoamer(), LK.spawnRoamer(), LK.spawnRoamer()];
+    [out[0], out[Math.floor(out.length / 2)], ent.inside].forEach((t, i) => { const c = rs[i]; c.x = t[0] + 0.5; c.y = t[1] + 0.5; c.path = []; c.feral.lookT = 99; });
+    for (let i = 0; i < 60 * 1; i++) LK.step(1 / 60);
+    LK.cam.z = 1.3; LK.centerOn(ent.outside[0], ent.outside[1]); LK.follow = false; LK.ui.setSpeed(0);
+  }
+  if (/healshot/.test(location.hash)) {   // dev/screenshots: a hurt cook healing at an aid kit in the bar room (heal.js)
+    const S = LK.state, w = S.world, kit = w.addObject('aidkit', 12, 7, 0, true), a = LK.makeApplicant(); a.task = 'cook'; LK.hire(a);
+    const t = w.roomTiles('B').find(([x, y]) => LK.besideGoal(kit)(x, y));
+    if (t) { a.x = t[0] + 0.5; a.y = t[1] + 0.5; a.path = []; }
+    a.hp = a.maxHp * 0.35;
+    for (let i = 0; i < 60 * 6 && !(a.work && a.job && a.job.type === 'heal'); i++) LK.step(1 / 60);
+    for (let i = 0; i < 60 * 3; i++) LK.step(1 / 60);
+    LK.ui.selected = a; LK.cam.z = 1.6; LK.centerOn(a.x, a.y); LK.follow = false; LK.ui.setSpeed(0);
+  }
   if (/stillshot/.test(location.hash)) {   // dev/screenshots: both distillers in the storage - water: making wine (40 %), alcohol: vodka done; the water one's window open (+alco: the other's; +noui: no window)
     const S = LK.state, w = S.world;
     const free = w.roomTiles('S').filter(([x, y]) => w.walkable(x, y) && !w.objAt(x, y));
@@ -848,6 +894,7 @@ LK.boot = function () {
     else if (a === 'prophet') LK.dev.callProphet();
     else if (a === 'ghouls') LK.dev.callGhouls(false);
     else if (a === 'ferals') LK.dev.callGhouls(true);
+    else if (a === 'roamer') LK.dev.roamer();
     else if (a === 'additem') LK.ui.toggle('devitems');
   });
   if (/noblend/.test(location.hash)) LK.TERRAIN.on = false;   // dev: compare without terrain transitions
@@ -889,4 +936,4 @@ LK.onLangChange = function () {
   if (LK.splashPageKind === 'load') document.getElementById('mLoad').click();
   else if (LK.splashPageKind) LK.splashPage(LK.splashPageKind === 'help' ? LK.ui.helpHTML() : LK.ui.aboutHTML(), LK.splashPageKind);
 };
-window.addEventListener('load', () => { LK.startLang(); LK.consent.gate(() => { LK.startLang(); LK.loadAssets(LK.boot); }); });
+window.addEventListener('load', () => { LK.startLang(); LK.consent.gate(() => { LK.startLang(); if (LK.pwa) LK.pwa.register(); LK.loadAssets(LK.boot); }); });

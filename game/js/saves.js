@@ -109,6 +109,9 @@ LK.decodeGame = function (d) {
     c.frozen = false; c.pose = null; c.whack = null; c.animLock = 0;
     if (c.climb) { c.x = c.climb.fx + 0.5; c.y = c.climb.fy + 0.5; c.climb = null; if (['climbIn', 'climbOut'].includes(c.ai && c.ai.state)) c.ai = { state: 'leaving' }; }
     if (c.ai && c.ai.state === 'whack') c.ai = { state: 'wander', t: 0 };
+    // rats: their timed states (squeezing through a window, gnawing a wall / an altar, nibbling) lived in the work
+    // timer that is gone now - back to wandering (else they would be stuck, or finish at once)
+    if (c.kind === 'rat' && c.ai && ['squeeze', 'gnawWall', 'nibble', 'gnaw', 'boxNibble'].includes(c.ai.state)) c.ai = { state: 'wander', t: 1 };
     if (c.kind === 'employee') c.wage = LK.wageFor(c);
   }
   for (const o of S.orders) {                                // half-made orders go back to the counter / kitchen
@@ -165,7 +168,7 @@ LK.saveMeta = function () {
   const S = LK.state;
   const m = Math.floor(S.time % 1440), clock = String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   return { version: LK.VERSION, savedAt: Date.now(), day: S.day, clock, money: Math.round(S.money), rep: Math.round(S.rep),
-    guests: S.chars.filter(c => c.kind === 'client' && S.world.isBar(c.tx, c.ty)).length,
+    guests: S.chars.filter(c => c.kind === 'client' && !c.roamer && S.world.isBar(c.tx, c.ty)).length,
     staff: S.chars.filter(c => c.kind === 'employee').length, map: S.world.def.name || LK.mapId };
 };
 

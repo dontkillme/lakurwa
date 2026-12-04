@@ -32,7 +32,10 @@ LK.RAT = {
   altarChance: 0.35,         // the merchant has a rat altar this often
   seeRange: 4.5,             // guests this close to the altar (and not behind a wall... roughly) see it
   seenRep: 1,                // reputation lost per guest who sees it
-  seenMood: 12
+  seenMood: 12,
+  // the storage only through a window (bars don't stop a rat); no window: it gnaws one into an outer storage wall
+  squeeze: 1.5,              // s to get through a window
+  gnawWall: [10, 16]         // s to gnaw a window into the wall
 };
 
 const rcheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
@@ -58,6 +61,56 @@ LK.spawnRat = function (guardian) {
   S.chars.push(r);
   return r;
 };
+// ---------- the way into the storage: windows ----------
+// an outer storage wall a rat can gnaw a window into, nearest to r first: { key, in: [x,y] storage, out: [x,y] outside }
+LK.ratWallSpot = function (r) {
+  const w = LK.state.world, list = [];
+  for (const [x, y] of w.roomTiles('S')) {
+    if (!w.walkable(x, y)) continue;
+    for (const [dx, dy, side] of [[0, -1, 'N'], [0, 1, 'S'], [-1, 0, 'W'], [1, 0, 'E']]) {
+      const ox = x + dx, oy = y + dy, key = w.edgeKey(x, y, side), e = w.edges[key];
+      if (!w.inb(ox, oy) || w.room(ox, oy) !== '.' || !w.walkable(ox, oy) || w.objAt(ox, oy)) continue;
+      if (!e || e.kind !== 'wall') continue;                   // a plain wall to the outside (not a door, window, ruin)
+      list.push({ key, in: [x, y], out: [ox, oy] });
+    }
+  }
+  list.sort((a, b) => LK.dist(a.out[0], a.out[1], r.tx, r.ty) - LK.dist(b.out[0], b.out[1], r.tx, r.ty));
+  return list.slice(0, 4).find(v => r.findPathOk(v.out)) || null;   // the 4 nearest only (path finding is not free)
+};
+// the storage window r goes through: from outside (dir 'in') the nearest reachable one; from inside ('out') too
+function ratWindow(r, dir) {
+  const wins = LK.storageWindows ? LK.storageWindows() : [];
+  const end = v => dir === 'in' ? v.out : v.in;
+  return wins.filter(v => r.findPathOk(end(v))).sort((a, b) => LK.dist(end(a)[0], end(a)[1], r.tx, r.ty) - LK.dist(end(b)[0], end(b)[1], r.tx, r.ty))[0] || null;
+}
+// squeeze through window `win` ('in' | 'out'), then then()
+function ratSqueeze(r, win, dir, then) {
+  const [fx, fy] = dir === 'in' ? win.out : win.in, [tx, ty] = dir === 'in' ? win.in : win.out;
+  r.x = fx + 0.5; r.y = fy + 0.5; r.path = [];
+  r.climb = { fx, fy, tx, ty };
+  r.faceTo(tx + 0.5, ty + 0.5);
+  r.ai = { state: 'squeeze', then };
+  r.startWork(LK.RAT.squeeze, '', () => {
+    r.climb = null;
+    if (!(LK.storageWindows() || []).some(v => v.key === win.key)) { r.x = fx + 0.5; r.y = fy + 0.5; r.ai = { state: 'wander', t: 1 }; return; }   // the window was walled up meanwhile
+    r.x = tx + 0.5; r.y = ty + 0.5; then();
+  }, 'idle');
+}
+// into the storage: by a window, or gnaw one first; false: no way (then it doesn't go)
+function ratGoStorage(r) {
+  const win = ratWindow(r, 'in');
+  if (win && r.goTo(win.out[0], win.out[1])) { r.speedMul = LK.RAT.sneakSpeed; r.ai = { state: 'toWin', win }; return true; }
+  const spot = LK.ratWallSpot(r);
+  if (spot && r.goTo(spot.out[0], spot.out[1])) { r.speedMul = LK.RAT.sneakSpeed; r.ai = { state: 'gnawWall', spot }; return true; }
+  return false;
+}
+// a storage tile to nibble at, from where r is (inside)
+function ratInside(r) {
+  const w = LK.state.world, free = w.roomTiles('S').filter(([x, y]) => w.walkable(x, y) && !w.objAt(x, y));
+  const t = free.length && LK.pick(free);
+  if (t && r.goTo(t[0], t[1])) r.ai = { state: 'sneak' };
+  else { r.ai = { state: 'sneak' }; r.path = []; }
+}
 const ratLootEmpty = r => !Object.keys(r.ratLoot || {}).length;
 const ratLootText = r => Object.entries(r.ratLoot).map(([k, n]) => n + '× ' + LK.ingName(k)).join(', ');
 // flee off the map (by the nearest exit), very fast; slow: after a hit, the first LK.RAT.fleeSlowTiles tiles at a normal pace
@@ -84,6 +137,7 @@ LK.ratHit = function (r, by) {
     LK.log(LK.t('log.ratDropped', { items: text, by: by ? by.name : '?' }), 'good');
   }
   r.work = null;
+  if (r.climb) { r.x = r.climb.fx + 0.5; r.y = r.climb.fy + 0.5; r.climb = null; }   // hit in the window: drops back
   if (r.ratHits >= LK.RAT.hitsToKill) { ratDie(r, by); return; }
   r.say(LK.t('say.ratSqueak'), 1.2);
   flee(r, true);                                            // a few steps at a normal pace, then very fast
@@ -117,6 +171,7 @@ LK.ratAI = function (r, dt) {
   const S = LK.state, w = S.world, a = r.ai, R = LK.RAT;
   if (!r.active) return;
   if (r.batT > 0) r.batT -= dt;
+  if (r.climb && a.state !== 'squeeze') { r.x = r.climb.fx + 0.5; r.y = r.climb.fy + 0.5; r.climb = null; }   // left the window some other way (e.g. became the protector)
   if (a.state === 'whack') return;                         // the bat scene runs on real time (LK.updateWhacks)
   if (a.state === 'flee') {
     if (a.slow && LK.dist(r.x, r.y, a.fromX, a.fromY) >= R.fleeSlowTiles) {   // far enough: now it really runs
@@ -135,7 +190,7 @@ LK.ratAI = function (r, dt) {
     let thief = S.chars.find(t => LK.isThief(t) && t.active && w.room(t.tx, t.ty) === 'S' && ['heist', 'search', 'toWindow'].includes(t.ai.state));
     if (!thief && a.state === 'rush' && a.ghoul) {             // keeps going for the feral it chose ...
       const f = a.thief;
-      if (LK.feralOn(f) && f.active && !f.frozen && a.t < R.ghoulRushMax) thief = f;
+      if (LK.feralOn(f) && f.active && !f.frozen && LK.ghoulInBar(f) && a.t < R.ghoulRushMax) thief = f;   // a roamer that left the bar: let him go
       else if (a.t >= R.ghoulRushMax) (r.batRound || (r.batRound = { hit: [], skip: [] })).skip.push(f.id);   // ... unless it can't get to him
     }
     if (!thief && LK.feralBatTarget && !(r.ghoulBatAt > S.simT)) thief = LK.feralBatTarget(r);   // hit and run: again after LK.RAT.ghoulCooldown
@@ -168,7 +223,44 @@ LK.ratAI = function (r, dt) {
         S.stock[k] = Math.round((S.stock[k] - n) * 10) / 10; if (S.stock[k] <= 1e-6) delete S.stock[k];
         r.ratLoot[k] = (r.ratLoot[k] || 0) + n;
       }
-      flee(r);
+      const win = w.room(r.tx, r.ty) === 'S' && ratWindow(r, 'out');   // out the way it came: a window
+      if (win && r.goTo(win.in[0], win.in[1])) { r.speedMul = R.sneakSpeed; r.ai = { state: 'toWinOut', win }; }
+      else flee(r);
+    }
+    return;
+  }
+  // ---- windows: to it, through it, gnawing one
+  if (a.state === 'squeeze') {
+    if (r.climb && r.work) { const k = Math.min(1, r.work.t / r.work.dur); r.x = r.climb.fx + 0.5 + (r.climb.tx - r.climb.fx) * k; r.y = r.climb.fy + 0.5 + (r.climb.ty - r.climb.fy) * k; }
+    else if (!r.work) { if (r.climb) { r.x = r.climb.fx + 0.5; r.y = r.climb.fy + 0.5; r.climb = null; } r.ai = { state: 'wander', t: 1 }; }   // interrupted
+    return;
+  }
+  if (a.state === 'toWin' || a.state === 'toWinOut') {
+    if (a.state === 'toWin' && guard) { r.ai = { state: 'wander', t: 0 }; return; }
+    if (r.path.length) return;
+    const out = a.state === 'toWinOut', [ex, ey] = out ? a.win.in : a.win.out;
+    if (r.tx !== ex || r.ty !== ey || !(LK.storageWindows() || []).some(v => v.key === a.win.key)) { if (out) flee(r); else r.ai = { state: 'wander', t: 1 }; return; }
+    ratSqueeze(r, a.win, out ? 'out' : 'in', out ? () => flee(r) : () => ratInside(r));
+    return;
+  }
+  if (a.state === 'gnawWall') {
+    const sp = a.spot, e = w.edges[sp.key];
+    if (guard || !e || e.kind !== 'wall') { r.work = null; r.ai = { state: 'wander', t: 1 }; return; }   // stocked altar / wall gone
+    if (r.path.length) return;
+    if (!a.started) {
+      if (r.tx !== sp.out[0] || r.ty !== sp.out[1]) { r.ai = { state: 'wander', t: 1 }; return; }
+      a.started = true; r.faceTo(sp.in[0] + 0.5, sp.in[1] + 0.5);
+      r.startWork(LK.rint(R.gnawWall[0], R.gnawWall[1]), '', null, 'idle');
+      if (!S.wallGnawWarned || S.simT - S.wallGnawWarned > 60) { S.wallGnawWarned = S.simT; LK.log(LK.t('log.ratGnawWall'), 'warn'); }
+      return;
+    }
+    if (!r.work) {
+      w.edgeOverride[sp.key] = 'window';                       // a hole in the wall: a window from now on
+      w.rebuildWalls(); w.markDirty();
+      LK.fx.push({ type: 'hit', x: sp.out[0] + 0.5, y: sp.out[1] + 0.5, t: 1, text: LK.t('label.ratHole') });
+      LK.log(LK.t('log.ratMadeWindow'), 'bad');
+      const win = (LK.storageWindows() || []).find(v => v.key === sp.key);
+      if (win) ratSqueeze(r, win, 'in', () => ratInside(r)); else r.ai = { state: 'wander', t: 1 };
     }
     return;
   }
@@ -231,9 +323,8 @@ LK.ratAI = function (r, dt) {
     return;
   }
   if (!guard && near && hasFood && Math.random() < 0.6) {
-    const free = store.filter(([x, y]) => w.walkable(x, y));
-    const t = free.length && LK.pick(free);
-    if (t && r.goTo(t[0], t[1])) { r.speedMul = R.sneakSpeed; r.ai = { state: 'sneak' }; return; }
+    if (w.room(r.tx, r.ty) === 'S') { r.speedMul = R.sneakSpeed; ratInside(r); return; }   // already inside (e.g. after a chase)
+    if (ratGoStorage(r)) return;                               // through a window - or it gnaws one
   }
   // an altar nobody stocked: the rats gnaw it
   if (!guard) {

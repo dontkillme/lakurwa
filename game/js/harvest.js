@@ -8,10 +8,12 @@
 //              after: 'remove' (default: gone, `leaves` stays in its place) | 'regrow' (stays, harvestable again `hours` later;
 //                     `hide`: not drawn meanwhile) | 'respawn' (gone - `leaves` meanwhile - and the same thing is back `hours` later),
 //              leaves: furniture key left behind (a tree → stump), hours: regrow / respawn time in game hours,
-//              staff: maintenance staff do it too (only 'hand' - with tools only the owner harvests) }
+//              staff: maintenance staff do it too by hand ('hand'); with a tool, maintenance staff carrying it harvest only
+//                     food / drink (all of the yield ingredients: LK.harvestIsFood) - trees, rocks… stay the owner's job }
 // Goods data (data/items.js): tool: 'chop' | 'break', toolSpeed (1 = normal; the sledgehammer is faster).
 // What comes out is carried into the storage like bought goods. The bar's own walls are never broken here
-// (build mode does that). Staff don't harvest (they would clear the whole map).
+// (build mode does that). Staff never chop / break wood, scrap or materials (they would clear the whole map); a maintenance
+// worker given an axe (Staff window → weapon) cuts cactus juice.
 // Also here: the "stump with axe" on the map - E pulls the axe out (a free first axe), the stump stays.
 'use strict';
 
@@ -64,9 +66,14 @@ LK.regrowing = o => o.regrowAt != null && LK.state.time < o.regrowAt;
 
 // ---------- actions on objects (produce.js runs them: job 'objAction') ----------
 // 'chop' (axe), 'break' (pickaxe / sledgehammer), 'pick' (by hand) - the furniture's `harvest` says what comes out and what happens after
+// food and drink only: everything it gives is an ingredient (cactus juice, mushrooms…) - not wood, scrap, materials
+LK.harvestIsFood = o => { const y = ((LK.FURNITURE[o.type] || {}).harvest || {}).yield || {}, k = Object.keys(y); return k.length > 0 && k.every(g => LK.INGREDIENTS[g] && !LK.GOODS[g]); };
 for (const [tool, act] of Object.entries(LK.HARVEST_ACTIONS)) {
   LK.OBJ_ACTIONS[act] = {
-    staff: tool === 'hand',                                    // with a tool only the owner; by hand staff may (harvest.staff)
+    // by hand: staff may (harvest.staff); with a tool: maintenance staff carrying that tool (Staff window → weapon), but
+    // only for food / drink - never trees, fences, boats, rocks (the owner does those)
+    staff: tool === 'hand' ? true : o => LK.harvestIsFood(o),
+    stores: o => Object.values(((LK.FURNITURE[o.type] || {}).harvest || {}).yield || {}).reduce((a, r) => a + (r[1] || 0), 0),
     tool: tool === 'hand' ? null : tool,                       // LK.idleObjSay: "I need: Axe"
     label: o => LK.t('act.' + act, { name: LK.furnName(o.type) }),
     can(o, c) {
@@ -109,9 +116,10 @@ LK.respawnUpdate = function () {
   });
 };
 // a wild cactus (furniture with produce + actions ['cutJuice']): cut the juice out with the axe - the cactus stays,
-// the juice grows back (produce: regrow). Only the owner (staff don't harvest); `tool` tells LK.idleObjSay what is missing.
+// the juice grows back (produce: regrow). The owner, or maintenance staff carrying an axe (Staff window → weapon);
+// `tool` tells LK.idleObjSay what is missing.
 LK.OBJ_ACTIONS.cutJuice = {
-  staff: false, tool: 'chop', work: 4,
+  staff: true, tool: 'chop', work: 4, stores: o => Math.floor(o.prod || 0),
   label(o) { const p = LK.FURNITURE[o.type].produce; return LK.t('act.cutJuice', { n: Math.floor(o.prod || 0), unit: LK.prodUnit(p), name: LK.furnName(o.type) }); },
   can: (o, c) => o.built && (o.prod || 0) >= 1 && LK.toolOf(c) === 'chop' && !LK.state.world.isBar(o.x, o.y),
   time: (o, c) => LK.harvestTime(LK.OBJ_ACTIONS.cutJuice.work, c),

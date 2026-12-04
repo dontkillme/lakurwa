@@ -18,7 +18,8 @@
 //
 // SPECIAL ACTIONS - a furniture entry with `actions: ['gather', …]`, keys of LK.OBJ_ACTIONS:
 //   { label(o) → text (item menu, log), can(o, c) → bool, work: base seconds, skill: speeds it up (or time(o, c) → seconds),
-//     run(o, c) → does it, staff: maintenance staff do it by themselves when nothing needs fixing (true or staff(o) → bool) }
+//     run(o, c) → does it, staff: maintenance staff do it by themselves when nothing needs fixing (true or staff(o) → bool),
+//     stores(o) → storage places what it brings needs: staff only go when the storage has that much room }
 //   The owner uses them with E (outside the bar: the item menu, main.js LK.itemActions; inside: E next to it).
 //   Future ideas fit here: 'load' (put potatoes + water into a distiller → o.input), 'harvest' (corn), …
 'use strict';
@@ -28,6 +29,7 @@ LK.OBJ_ACTIONS = {
   gather: {
     work: 3, skill: 'tinkering',
     staff: o => ((LK.FURNITURE[o.type] || {}).produce || {}).staff !== false,   // produce.staff: false = only the owner collects it
+    stores: o => Math.floor(o.prod || 0),
     label(o) {
       const p = LK.FURNITURE[o.type].produce, n = Math.floor(o.prod || 0);
       return LK.t('act.gather', { n, unit: LK.prodUnit(p), name: LK.prodName(p) });
@@ -111,7 +113,10 @@ LK.findActionJob = function (c) {
   let best = null, bd = 1e9;
   for (const o of S.world.objects) {
     if (taken.has(o)) continue;
-    const act = LK.objActions(o, c).find(a => { const st = LK.OBJ_ACTIONS[a].staff; return typeof st === 'function' ? st(o) : st; });
+    const act = LK.objActions(o, c).find(a => { const A = LK.OBJ_ACTIONS[a], st = A.staff;
+      if (!(typeof st === 'function' ? st(o) : st)) return false;
+      return !A.stores || LK.storageFree() >= A.stores(o);        // no room in the storage: don't fetch more (it would end up in a box)
+    });
     if (!act) continue;
     const d = LK.dist(c.x, c.y, o.x, o.y);
     if (d < bd) { bd = d; best = { target: o, act }; }

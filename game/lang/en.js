@@ -53,6 +53,9 @@ LK.LANGS.en = {
   'intro.build': '<b>B</b> = build mode: place furniture, paint rooms, doors and windows.',
   'intro.more': '<b>F</b> fights troublemakers, <b>F1</b> shows all the controls, <b>Esc</b> opens the game menu (save, load, options).',
   'intro.end': 'That is all you need to start. Good luck – and pay the Order on time!',
+  'menu.install': '📲 Install',
+  'menu.installTip': 'Install La Kurwa as an app: its own icon, full screen, works offline',
+  'pwa.installed': 'La Kurwa is installed – start it from its icon, it works offline too.',
   'menu.help': 'Help',
   'menu.about': 'About',
   'menu.back': 'Back',
@@ -80,7 +83,8 @@ LK.LANGS.en = {
     '<p>It does keep a few things in your browser\'s <b>local storage</b> on this computer:</p>' +
     '<ul><li>your <b>saved games</b> (3 slots + the autosave; IndexedDB),</li>' +
     '<li><b>test data</b> from the editor ("Test in game"),</li>' +
-    '<li>your language, text size and this choice, so you are not asked again.</li></ul>' +
+    '<li>your language, text size and this choice, so you are not asked again.</li>' +
+    '<li>when you play it from a website: the <b>game files</b> (pictures, scripts), so it starts faster and works offline.</li></ul>' +
     '<p class="small">You can delete it any time by clearing this site\'s data in your browser.</p>',
   'consent.accept': 'Accept',
   'consent.reject': 'Reject',
@@ -259,6 +263,10 @@ LK.LANGS.en = {
   'still.gone': 'The distiller is gone.',
   'still.noInputsShort': 'no ingredients',
   'still.readyShort': 'start',
+  'say.healGo': 'I need patching up…',
+  'say.healed': 'Good as new!',
+  'say.healStop': 'That will do – duty calls!',
+  'work.healing': 'Healing',
   'panel.bench': 'Workbench',
   'furn.workbench': 'Workbench',
   'tag.workbench': 'workbench',
@@ -542,9 +550,9 @@ LK.LANGS.en = {
   'staffP.nobody': 'Nobody. Come back tomorrow.',
 
   'storageP.hint': 'Everything the bar owns sits in the storage room. Goods you buy are carried by you — walk into the storage room to unload them. ' +
-    'Only as much fits as the room has space: build shelves, barrels, crates or chests <b>inside the storage room</b> to store more.',
+    'Only as much fits as the room has space: every tile of its floor holds 10 items – make the storage room bigger (build mode) or build shelves, barrels, crates or chests <b>inside the storage room</b> to store more.',
   'storageP.space': 'Space: {used} / {cap} items',
-  'storageP.floor': 'floor {n}',
+  'storageP.floor': 'floor {n} ({tiles} tiles × {per})',
   'storageP.drinks': 'Drinks',
   'storageP.food': 'Food',
   'storageP.other': 'Materials, weapons & other',
@@ -963,8 +971,9 @@ LK.LANGS.en = {
   'help.html': '<p>You are the new owner of <b>La Kurwa</b>, a bar on a dusty wasteland road. Keep it running and don\'t go broke – if you are in debt two mornings in a row, the bar is lost. New here? Try <b>Introduction</b> in the main menu.</p>' +
     '<h3>Controls</h3><ul>' +
     '<li><b>WASD</b> walk (hold <b>Shift</b> to run, costs stamina) · <b>Right-click</b> walk to a tile · <b>Left-click</b> select a character</li><li><b>Touch</b> (phones, tablets): joystick bottom left walks · <b>E</b> / <b>F</b> / <b>Run</b> buttons next to it · the selected field is the one your owner faces (white frame) · tap selects · drag moves the camera · pinch zooms · long press walks there</li><li><b>Workbench</b> (from the merchant): craft furniture and weapons from metal scrap, wood, textile and plastic – each needs its plan; recycle items for materials. E at the bench opens it.</li><li><b>Well</b> and <b>water gatherer</b> (outside the bar): they collect dirty water by themselves – the well 1 L now and then (it holds only 1 L), the gatherer 1–2 L every 4 hours (up to 10 L). E next to them gathers it; maintenance staff do it when nothing needs fixing.</li>' +
+    '<li><b>Aid kit:</b> hurt staff (below 60 % health) go to a free aid kit and heal there over time, when their work allows it (badly hurt – below 25 % – they go anyway). Once they got back at least 10 %, they stop if they are needed: security for a fight, the cook for a dish, the bartender for an order. Knocked-out staff are dragged there and wake up sooner.</li>' +
     '<li><b>Distillers:</b> the water distiller makes clean water (2 L dirty → 1 L) and wine (4 L water + 4 kg fruits → 3 wine); the alcohol distiller makes vodka (2 L water + 4 kg potatoes → 1) and moonshine (4 L water + 8 kg potatoes + 2 kg fruits → 4). E at one opens its window: <b>Make</b> queues a batch, <b>Auto</b> repeats it. It works by itself; the ingredients come from the storage when a batch starts. You or maintenance staff collect what it made – only then can the next batch start.</li>' +
-    '<li><b>Tools:</b> carry an <b>axe</b>, <b>pickaxe</b> or <b>sledgehammer</b> as your weapon (Stats). Then E chops trees, stumps, fences and old boats (wood, metal scrap) or breaks rocks and walls outside the bar (building materials). With the axe, E on a wild cactus cuts out its juice (cactus juice for drinks) – the cactus stays and is full again in 2 days. Glowing mushrooms in the caves can be picked with E – they grow back in 3 days.</li>' +
+    '<li><b>Tools:</b> carry an <b>axe</b>, <b>pickaxe</b> or <b>sledgehammer</b> as your weapon (Stats). Then E chops trees, stumps, fences and old boats (wood, metal scrap) or breaks rocks and walls outside the bar (building materials). With the axe, E on a wild cactus cuts out its juice (cactus juice for drinks) – the cactus stays and is full again in 2 days. Glowing mushrooms in the caves can be picked with E – they grow back in 3 days. Give a maintenance worker an axe (Staff → weapon) and he cuts the cactus juice too; staff never chop trees or break rocks.</li>' +
     '<li><b>E</b> interact: take the order of a guest next to you (or across the counter) – it becomes a ticket at the top left; E at the counter mixes drinks, E at a stove cooks dishes (orders you make yourself earn a 1–5 % bonus, max 10 M); deliver; build / repair / clean; trade with the merchant; put orzechówka on the rat altar; talk to the prophet; drag an unconscious person (E again to drop); call the Order for a knocked-out thief</li>' +
     '<li><b>F</b> attack the nearest troublemaker (not through walls)</li>' +
     '<li><b>Q</b> put down what you carry: a box stays there (even in the storage room – pick it up with E to store it). Thieves go for boxes first and rats chew the food in them, so don\'t leave them lying around.</li>' +
@@ -1169,6 +1178,15 @@ LK.LANGS.en = {
   'aistate.feral': 'hunting',
   'say.feralSnap': ['GRAAAAH!', 'Hnnngh… MEAT!', 'RRAAARGH!'],
   'say.feralGrowl': ['Grrr…', 'Hhhhrrr…', 'Meeeat…'],
+  'log.roamerSeen': 'A feral ghoul is roaming around out there – keep away from it.',
+  'log.roamerIn': 'A roaming ghoul came into the bar: {name}!',
+  'log.devRoamer': 'Dev: a roaming ghoul appears.',
+  'log.devRoamerMax': 'Dev: already {max} roaming ghouls.',
+  'dev.roamer': 'Roaming ghoul',
+  'dev.roamerTip': 'A roaming feral ghoul appears at the map edge (at most 3)',
+  'log.ratGnawWall': 'A rat is gnawing at the storage wall from outside!',
+  'log.ratMadeWindow': 'A rat gnawed a hole into the storage wall – it is a window now (thieves can use it too).',
+  'label.ratHole': 'GNAWED THROUGH!',
   'log.ghoulsComing': 'A group of {n} ghouls is heading for the bar.',
   'log.ghoulsPassing': 'A group of {n} ghouls walks by on the road.',
   'log.feralSnap': '{name} is a FERAL ghoul – attacking everybody!',

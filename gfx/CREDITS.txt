@@ -99,5 +99,11 @@ LA KURWA OWN ICONS
 gfx/items/icon_axe.png, gfx/items/icon_sledgehammer.png (tool icons), gfx/items/icon_fruits.png (fruits) - drawn in the style of the Kenney item sheet
 Made for La Kurwa, CC0 / public domain
 
+game/icons/*.png (app icons: the Kenney beer glass from the item sheet, CC0, and the letters "LK" in DejaVu Sans Bold - free font license)
+Made for La Kurwa, CC0 / public domain
+
+gfx/characters/character_zombieFeral_sheetHD.png (feral ghouls: Kenney's zombie from Toon Characters, CC0, with orange-red eyes - tools/make_zombie_feral.py)
+Made for La Kurwa, CC0 / public domain
+
 gfx/adjusted_isometrics/water_destilator.png, gfx/adjusted_isometrics/alco_destilator.png (distillers)
 Supplied by the project owner for La Kurwa

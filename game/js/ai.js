@@ -413,8 +413,9 @@ LK.newJob = (type, data) => Object.assign({ type, phase: 'go', pathed: false }, 
 // ======================================================================
 LK.employeeAI = function (c, dt) {
   if (!c.active) return;
-  if (c.trip && LK.supplyAI(c)) return;                     // on a supply trip (supplies.js)
+  if (c.trip && !(c.hostile && !c.away) && LK.supplyAI(c)) return;   // on a supply trip (supplies.js) - attacked on the way: fights back first
   const S = LK.state, w = S.world;
+  if (c.hostile && LK.roamerOutOfBounds && LK.roamerOutOfBounds(c, c.hostile)) c.hostile = null;   // a roaming ghoul left the bar: let him go
   if (c.hostile) { if (c.job && c.job.type !== 'drag') LK.dropJob(c); LK.fightStep(c, dt); return; }
   if (c.job || c.work) { LK.runJob(c); if (c.job) return; }
   // a restock trip (LK.startRestock) or goods still on his back: that first
@@ -436,6 +437,8 @@ LK.employeeAI = function (c, dt) {
     c.job = LK.newJob('drag', { victim: downed, dest, hx, hy });
     return;
   }
+  // 2. hurt: heal at an aid kit (heal.js)
+  if (LK.healCheck && LK.healCheck(c)) return;
   const t = c.task;
   if (t === 'bartender') {
     // already-taken drinks (e.g. noted down by the owner) first, then new orders
@@ -505,8 +508,8 @@ LK.securityAI = function (c) {
   const downThief = S.chars.find(o => LK.canCallOrder(o) && !busy.has(o));
   if (downThief) { c.job = LK.newJob('callOrder', { thief: downThief, tries: 0 }); return true; }
   // a fight is going on
-  const aggressors = S.chars.filter(o => o.kind === 'client' && o.hostile && o.active && w.isBar(o.tx, o.ty) || (o.kind === 'client' && o.hostile && o.hostile.isStaff() && o.active) ||
-    (LK.feralOn(o) && o.active && LK.dist(o.x, o.y, c.x, c.y) < 15));   // a feral ghoul: anywhere near, even between two attacks
+  const aggressors = S.chars.filter(o => o.kind === 'client' && o.hostile && o.active && w.isBar(o.tx, o.ty) && !(o.hostile.roamer && !w.isBar(o.hostile.tx, o.hostile.ty)) ||   // (not a guest defending himself from a roamer outside) (o.kind === 'client' && o.hostile && o.hostile.isStaff() && o.active && LK.ghoulInBar(o)) ||
+    (LK.feralOn(o) && o.active && (o.roamer ? w.isBar(o.tx, o.ty) : LK.dist(o.x, o.y, c.x, c.y) < 15)));   // a feral ghoul: anywhere near, even between two attacks; a roaming one only in the bar
   if (aggressors.length) {
     // build the ring if we own ring poles (never for a feral ghoul)
     const ringF = aggressors.find(a => a.hostile && a.hostile.kind !== 'player' && a.hostile !== c && !a.thief && !a.hostile.thief && !LK.isFeral(a) && !LK.isFeral(a.hostile));
@@ -602,7 +605,8 @@ LK.onHit = function (a, t) {
 LK.fightStarted = function (c) {
   if (c.fightStart) return;
   c.fightStart = LK.state.simT;
-  LK.state.today.fights++;
+  const w = LK.state.world, roamOut = x => !!(x && x.roamer && !w.isBar(x.tx, x.ty));
+  if (!roamOut(c) && !roamOut(c.hostile)) LK.state.today.fights++;   // a roaming ghoul out on the land: not a fight in your bar
   c.ai.state = 'fight';
   if (c.order) LK.failOrder(c.order);
   LK.releaseSeat(c);
@@ -1039,7 +1043,8 @@ LK.spawner = function (dt) {
   const h = LK.hour();
   const hf = h < 6 ? 0.25 : h < 11 ? 0.6 : h < 14 ? 1.0 : h < 18 ? 0.7 : 1.35;
   const rate = hf * (0.04 + S.rep * 0.0009);
-  let clients = 0; for (const c of S.chars) if (c.kind === 'client') clients++;
+  let clients = 0; for (const c of S.chars) if (c.kind === 'client' && !c.roamer) clients++;
   if (clients < 28 && Math.random() < rate * dt) LK.makeClient();
   if (LK.ghoulSpawner) LK.ghoulSpawner();                     // a group of ghouls now and then (ghouls.js)
+  if (LK.roamerSpawner) LK.roamerSpawner();                   // roaming ghouls, at most 3 (ghouls.js)
 };

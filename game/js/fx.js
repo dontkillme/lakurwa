@@ -258,6 +258,7 @@ LK.dev = {
     return c;
   },
   // a group of 3 ghouls that comes into the bar: regular ones, or a feral pack (ghouls.js)
+  roamer() { const c = LK.spawnRoamer(); LK.log(LK.t(c ? 'log.devRoamer' : 'log.devRoamerMax', { max: LK.ROAMER.max }), 'warn'); return c; },
   callGhouls(feral) {
     const g = LK.spawnGhouls(3, feral ? 'feral' : 'regular', true);
     LK.log(LK.t(feral ? 'log.devFerals' : 'log.devGhouls'), 'warn');

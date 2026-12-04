@@ -21,9 +21,11 @@ LK.START_RECIPES = [
   { id: 'stew',    name: 'Rat stew',        kind: 'dish',  price: 17, parts: { rat: 0.3, potatoes: 0.3, cabbage: 0.3 } },
   { id: 'beans',   name: 'Beans on bread',  kind: 'dish',  price: 18, parts: { beans: 1, bread: 0.3 } }
 ];
-// Storage: the bare storage room holds STORAGE_BASE items; furniture with `capacity` (data/furniture.js)
-// standing inside a storage room adds its capacity. 1 item = 1 bottle / kg / piece / building material / furniture item.
-LK.STORAGE_BASE = 80;
+// Storage: the storage room's floor holds STORAGE_PER_TILE items per tile (+ STORAGE_BASE); furniture with `capacity`
+// (data/furniture.js) standing inside a storage room adds its capacity. A bigger storage room = more space.
+// 1 item = 1 bottle / kg / piece / building material / furniture item.
+LK.STORAGE_BASE = 0;
+LK.STORAGE_PER_TILE = 10;
 // What the travelling merchant carries per visit (random picks): [min, max] kinds
 // Visits: one merchant comes every game day between the `arrive` hours; after him another one follows `extraDelay`
 // game minutes later with the chance extra[0] (a third with extra[1] ...), so several may wait at the same time

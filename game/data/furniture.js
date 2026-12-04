@@ -3,7 +3,7 @@
 // tags: seat|counter|table|cook|fresh|aid|light|decor|music|flat|toilet|storage|usable (a working device, e.g. well - no decor bonus), tech: skill to build/repair,
 // anchor: auto|tile|bottom, scale (bottom-anchored), big (tile-anchored), dx/dy: pixel offsets, icon: item icon overlay,
 // light: light radius in tiles, speed: cooking speed, vendor: merchant vendor skill needed, nosell: world decoration only,
-// placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead. tag rent: a tent guests can rent when it stands outside the bar, rentQuality: how good it is (1 = rental tent; price and appeal, js/tents.js). tag ratAltar: js/rats.js. tag dropBox: a box of dropped goods (js/boxes.js).
+// placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead, anywhere: inside or outside (latrine). tag rent: a tent guests can rent when it stands outside the bar, rentQuality: how good it is (1 = rental tent; price and appeal, js/tents.js). tag ratAltar: js/rats.js. tag dropBox: a box of dropped goods (js/boxes.js).
 // produce: makes things over time (staff: maintenance collects it), actions: special actions (gather...) - js/produce.js. still: a station that makes drinks from ingredients (recipes: { id: { in, out, time s } }) - js/stills.js.
 // harvest: { tool: chop|break|hand, work: s, yield: { goods or ingredient: [min, max] }, after: remove|regrow|respawn, leaves: furniture left behind, hours: regrow / respawn time, hide: unseen while regrowing, staff: staff pick it too (hand) } - js/harvest.js (editor: Harvesting).
 // craft: own crafting recipe - js/craft.js.
@@ -23,7 +23,7 @@ LK.FURNITURE = {
   radio: { name: "Music stand", sprite: "bookStand", dirs: ["E", "S", "W", "N"], block: true, tags: ["decor", "music"], price: 50, tech: "tinkering", work: 4, big: 1.3 },
   speaker: { name: "Bookshelf", sprite: "bookcaseHalfBooks", dirs: ["E", "S", "W", "N"], block: true, tags: ["decor", "storage"], price: 180, tech: "tinkering", work: 6, vendor: 10, capacity: 9 },
   rug: { name: "Rug", sprite: "floorCarpetSmall", dirs: ["E", "S", "W", "N"], block: false, tags: ["seat", "decor", "flat"], price: 75, tech: "tinkering", work: 2, big: 0.9 },
-  toilet: { name: "Latrine box", sprite: "woodenCrate", dirs: ["E", "S", "W", "N"], block: true, tags: ["toilet"], price: 60, tech: "tinkering", work: 6, big: 1.2 },
+  toilet: { name: "Latrine box", sprite: "woodenCrate", dirs: ["E", "S", "W", "N"], block: true, tags: ["toilet"], anywhere: true, price: 60, tech: "tinkering", work: 6, big: 1.2 },
   trash: { name: "Trash sack", sprite: "sack", dirs: ["E", "S", "W", "N"], block: true, tags: ["decor"], price: 22, tech: "tinkering", work: 1, big: 1.4, capacity: 4 },
   barrel: { name: "Barrels", sprite: "barrels", dirs: ["E", "S", "W", "N"], block: true, tags: ["storage"], price: 120, tech: "tinkering", work: 2, capacity: 7 },
   crates: { name: "Crates", sprite: "woodenCrates", dirs: ["E", "S", "W", "N"], block: true, tags: ["storage"], price: 115, tech: "tinkering", work: 2, capacity: 8 },

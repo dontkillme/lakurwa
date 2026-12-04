@@ -35,7 +35,7 @@ LK.ser = {
       '// tags: seat|counter|table|cook|fresh|aid|light|decor|music|flat|toilet|storage|usable (a working device, e.g. well - no decor bonus), tech: skill to build/repair,\n' +
       '// anchor: auto|tile|bottom, scale (bottom-anchored), big (tile-anchored), dx/dy: pixel offsets, icon: item icon overlay,\n' +
       '// light: light radius in tiles, speed: cooking speed, vendor: merchant vendor skill needed, nosell: world decoration only,\n' +
-      '// placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead. tag rent: a tent guests can rent when it stands outside the bar, rentQuality: how good it is (1 = rental tent; price and appeal, js/tents.js). tag ratAltar: js/rats.js. tag dropBox: a box of dropped goods (js/boxes.js).\n' +
+      '// placement: furniture goes only inside the bar (B/K/S rooms); outdoor: only outside the bar instead, anywhere: inside or outside (latrine). tag rent: a tent guests can rent when it stands outside the bar, rentQuality: how good it is (1 = rental tent; price and appeal, js/tents.js). tag ratAltar: js/rats.js. tag dropBox: a box of dropped goods (js/boxes.js).\n' +
       '// produce: makes things over time (staff: maintenance collects it), actions: special actions (gather...) - js/produce.js. still: a station that makes drinks from ingredients (recipes: { id: { in, out, time s } }) - js/stills.js.\n' +
       '// harvest: { tool: chop|break|hand, work: s, yield: { goods or ingredient: [min, max] }, after: remove|regrow|respawn, leaves: furniture left behind, hours: regrow / respawn time, hide: unseen while regrowing, staff: staff pick it too (hand) } - js/harvest.js (editor: Harvesting).\n' +
       '// craft: own crafting recipe - js/craft.js.\n' +

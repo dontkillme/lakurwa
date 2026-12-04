@@ -202,7 +202,10 @@ LK.storageFurniture = function () {
   const w = LK.state.world;
   return w.objects.filter(o => o.built && o.hp > 0 && w.room(o.x, o.y) === 'S' && (LK.FURNITURE[o.type] || {}).capacity > 0);
 };
-LK.storageCapacity = () => LK.STORAGE_BASE + LK.storageFurniture().reduce((a, o) => a + LK.FURNITURE[o.type].capacity, 0);
+// the floor: STORAGE_PER_TILE per storage-room tile (+ STORAGE_BASE)
+LK.storageTiles = () => LK.state.world.roomTiles('S').length;
+LK.storageFloor = () => LK.STORAGE_BASE + LK.storageTiles() * LK.STORAGE_PER_TILE;
+LK.storageCapacity = () => LK.storageFloor() + LK.storageFurniture().reduce((a, o) => a + LK.FURNITURE[o.type].capacity, 0);
 LK.storageFree = () => Math.max(0, LK.storageCapacity() - LK.storageUsed());
 
 // move carried goods into storage, as much as fits

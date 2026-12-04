@@ -85,7 +85,7 @@ LK.ui = {
     const sc = LK.stopChance(), pc = v => Math.round(v * 100);
     $('hRep').parentNode.title = T('hud.repTitle', { total: pc(sc.total), rep: pc(sc.rep), decor: pc(sc.decor), n: sc.decorN, size: pc(sc.size), tiles: sc.tiles });
     $('hTime').textContent = LK.clockText() + (LK.darkness() > 0.3 ? ' 🌙' : ' ☀');
-    const inBar = S.chars.filter(c => c.kind === 'client' && S.world.isBar(c.tx, c.ty)).length;
+    const inBar = S.chars.filter(c => c.kind === 'client' && !c.roamer && S.world.isBar(c.tx, c.ty)).length;   // a roaming ghoul is no guest
     $('hGuests').textContent = T('hud.guests', { guests: inBar, orders: S.orders.length });
     const O = LK.orderState();
     $('hRent').textContent = T(O.squad ? 'hud.rentNow' : 'hud.rentDay', { day: O.nextDay, rent: O.squad && O.squad.rent != null ? O.squad.rent : LK.rentDue() }) +
@@ -622,7 +622,7 @@ LK.ui = {
       '<button id="storageInfo" class="info' + (this.storageInfo ? ' on' : '') + '" title="' + esc(T('storageP.info')) + '">i</button></div>' +
       (this.storageInfo ? '<div class="infoTip">' + T('storageP.hint') + '</div>' : '') +
       '<i><b style="width:' + Math.min(100, Math.round(used / cap * 100)) + '%;background:' + (used >= cap ? '#e44' : used > cap * 0.85 ? '#dc4' : '#6c6') + '"></b></i>' +
-      '<small>' + esc(T('storageP.floor', { n: LK.STORAGE_BASE })) + Object.entries(byType).map(([k, n]) => ' + ' + n + '× ' + esc(LK.furnName(k)) + ' (' + LK.FURNITURE[k].capacity * n + ')').join('') + '</small></div>';
+      '<small>' + esc(T('storageP.floor', { n: LK.storageFloor(), tiles: LK.storageTiles(), per: LK.STORAGE_PER_TILE })) + Object.entries(byType).map(([k, n]) => ' + ' + n + '× ' + esc(LK.furnName(k)) + ' (' + LK.FURNITURE[k].capacity * n + ')').join('') + '</small></div>';
     h += '<div class="tabs">' + [['stock', 'storageP.tab.stock'], ['other', 'storageP.tab.other'], ['placed', 'storageP.tab.placed']].map(([k, key]) =>
       '<button data-stab="' + k + '"' + (this.storageTab === k ? ' class="on"' : '') + '>' + esc(T(key)) + '</button>').join('') + '</div>';
     const tab = this.storageTab;
@@ -821,7 +821,7 @@ LK.ui = {
   stillPanel(el) {
     const S = LK.state, o = this.stillObj, p = S.player, L = LK.STILL;
     if (!o || !S.world.objects.includes(o) || !o.built || !LK.isStill(o)) { el.innerHTML = '<p>' + esc(T('still.gone')) + '</p>'; this.stillSig = 'gone'; return; }
-    const s = LK.stillState(o), st = LK.stillStatus(o), next = LK.stillNext(o), near = LK.dist(p.x, p.y, o.x + 0.5, o.y + 0.5) < 2.6;
+    const next = LK.stillNext(o), s = LK.stillState(o), st = LK.stillStatus(o), near = LK.dist(p.x, p.y, o.x + 0.5, o.y + 0.5) < 2.6;
     const ing = k => LK.iconHTML((LK.INGREDIENTS[k] || {}).icon, 20);
     const needHTML = r => Object.entries(r.in).map(([k, n]) => { const have = S.stock[k] || 0;
       return '<span class="' + (have >= n - 1e-6 ? 'good' : 'bad') + '" title="' + esc(T('still.haveTip', { have: LK.fmt(have) })) + '">' + esc(LK.amountText({ [k]: n })) + '</span>'; }).join(', ');
@@ -831,7 +831,8 @@ LK.ui = {
     h += '<h3>' + esc(T('still.now')) + '</h3><div class="row stillNow">';
     if (st === 'busy') {
       const pct = Math.floor(s.cur.t / s.cur.time * 100);
-      h += ing(Object.keys(LK.stillRecipe(o, s.cur.r).out)[0]) + ' ' + esc(T('still.busy', { what: LK.amountText(LK.stillRecipe(o, s.cur.r).out) })) +
+      const cr = (LK.stillRecipe(o, s.cur.r) || {}).out || {};
+      h += ing(Object.keys(cr)[0]) + ' ' + esc(T('still.busy', { what: LK.amountText(cr) })) +
         ' <i class="pbar"><b id="stillBar" style="width:' + pct + '%"></b></i> <span id="stillLeft">' + LK.timeText(Math.max(0, s.cur.time - s.cur.t)) + '</span>';
     } else if (st === 'done') {
       h += '<span class="good">' + esc(T('still.done', { what: LK.amountText(s.out) })) + '</span>' +
@@ -845,7 +846,7 @@ LK.ui = {
     // queue + auto
     h += '<h3>' + esc(T('still.queue', { n: s.queue.length, max: L.queueMax })) + '</h3>';
     if (!s.queue.length) h += '<p class="dim">' + esc(T('still.queueEmpty')) + '</p>';
-    else h += '<table class="stab bq"><tbody>' + s.queue.map((id, i) => '<tr><td class="ic">' + ing(Object.keys(LK.stillRecipe(o, id).out)[0]) + '</td><td class="nm">' +
+    else h += '<table class="stab bq"><tbody>' + s.queue.map((id, i) => '<tr><td class="ic">' + ing(Object.keys((LK.stillRecipe(o, id) || {}).out || {})[0]) + '</td><td class="nm">' +
       esc((i + 1) + '. ' + LK.stillRecipeName(o, id)) + '</td><td class="rm"><button data-sunq="' + i + '" title="' + esc(T('still.remove')) + '">✕</button></td></tr>').join('') + '</tbody></table>';
     if (s.auto) h += '<div class="row">🔁 ' + esc(T('still.autoIs', { what: LK.stillRecipeName(o, s.auto) })) + ' <button id="stillAutoOff">' + esc(T('still.autoStop')) + '</button></div>';
     // recipes
@@ -1301,6 +1302,7 @@ LK.placeError = function (type, x, y) {
   const w = LK.state.world, d = LK.FURNITURE[type];
   const tiles = [[x, y]].concat((d.parts || []).filter(p => p.tx || p.ty).map(p => [x + (p.tx || 0), y + (p.ty || 0)]));
   if (d.outdoor) return tiles.some(([a, b]) => w.isBar(a, b)) ? 'log.outdoorOnly' : null;
+  if (d.anywhere) return null;                              // inside or outside the bar (latrine)
   return tiles.every(([a, b]) => w.isBar(a, b)) ? null : 'log.barOnly';
 };
 

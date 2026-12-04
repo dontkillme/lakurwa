@@ -43,6 +43,9 @@ LK.LANGS.pl = {
   'intro.build': '<b>B</b> = tryb budowy: stawiaj meble, maluj pomieszczenia, drzwi i okna.',
   'intro.more': '<b>F</b> – bijesz zadymiarzy, <b>F1</b> – wszystkie klawisze, <b>Esc</b> – menu gry (zapis, wczytanie, opcje).',
   'intro.end': 'Tyle wystarczy na start. Powodzenia – i płać Zakonowi na czas!',
+  'menu.install': '📲 Zainstaluj',
+  'menu.installTip': 'Zainstaluj La Kurwę jako aplikację: własna ikona, pełny ekran, działa offline',
+  'pwa.installed': 'La Kurwa jest zainstalowana – uruchamiaj ją z ikony, działa też offline.',
   'menu.help': 'Pomoc',
   'menu.about': 'O grze',
   'menu.back': 'Wstecz',
@@ -70,7 +73,8 @@ LK.LANGS.pl = {
     '<p>Przechowuje jednak kilka rzeczy w <b>pamięci lokalnej</b> przeglądarki na tym komputerze:</p>' +
     '<ul><li><b>zapisane gry</b> (3 miejsca + autozapis; IndexedDB),</li>' +
     '<li><b>dane testowe</b> z edytora („Test in game”),</li>' +
-    '<li>wybrany język, wielkość tekstu i tę decyzję, żeby nie pytać ponownie.</li></ul>' +
+    '<li>wybrany język, wielkość tekstu i tę decyzję, żeby nie pytać ponownie.</li>' +
+    '<li>gdy grasz ze strony internetowej: <b>pliki gry</b> (obrazki, skrypty), żeby startowała szybciej i działała offline.</li></ul>' +
     '<p class="small">Możesz to usunąć w każdej chwili, czyszcząc dane tej strony w przeglądarce.</p>',
   'consent.accept': 'Akceptuję',
   'consent.reject': 'Odrzucam',
@@ -249,6 +253,10 @@ LK.LANGS.pl = {
   'still.gone': 'Destylatora już nie ma.',
   'still.noInputsShort': 'brak składników',
   'still.readyShort': 'uruchom',
+  'say.healGo': 'Muszę się połatać…',
+  'say.healed': 'Jak nowy!',
+  'say.healStop': 'Wystarczy – obowiązki wzywają!',
+  'work.healing': 'Leczenie',
   'panel.bench': 'Warsztat',
   'furn.workbench': 'Warsztat',
   'tag.workbench': 'warsztat',
@@ -532,9 +540,9 @@ LK.LANGS.pl = {
   'staffP.nobody': 'Nikt. Wróć jutro.',
 
   'storageP.hint': 'Wszystko, co ma bar, leży w magazynie. Kupione towary nosisz przy sobie — wejdź do magazynu, żeby je rozładować. ' +
-    'Zmieści się tyle, ile jest miejsca: postaw regały, beczki, skrzynie lub kufry <b>w magazynie</b>, żeby zmieścić więcej.',
+    'Zmieści się tyle, ile jest miejsca: każde pole podłogi mieści 10 rzeczy – powiększ magazyn (tryb budowy) albo postaw regały, beczki, skrzynie lub kufry <b>w magazynie</b>, żeby zmieścić więcej.',
   'storageP.space': 'Miejsce: {used} / {cap} rzeczy',
-  'storageP.floor': 'podłoga {n}',
+  'storageP.floor': 'podłoga {n} ({tiles} pól × {per})',
   'storageP.drinks': 'Napoje',
   'storageP.food': 'Jedzenie',
   'storageP.other': 'Materiały, broń i inne',
@@ -953,8 +961,9 @@ LK.LANGS.pl = {
   'help.html': '<p>Jesteś nowym właścicielem <b>La Kurwy</b>, baru przy zakurzonej drodze przez pustkowie. Utrzymaj go i nie zbankrutuj – jeśli dwa poranki z rzędu masz długi, tracisz bar. Pierwszy raz? Wybierz <b>Wprowadzenie</b> w menu głównym.</p>' +
     '<h3>Sterowanie</h3><ul>' +
     '<li><b>WASD</b> chodzenie (przytrzymaj <b>Shift</b>, żeby biec – kosztuje kondycję) · <b>Prawy przycisk</b> idź na pole · <b>Lewy przycisk</b> zaznacz postać</li><li><b>Dotyk</b> (telefony, tablety): joystick w lewym dolnym rogu – chodzenie · obok przyciski <b>E</b> / <b>F</b> / <b>Bieg</b> · zaznaczone pole to to, na które patrzy właściciel (biała ramka) · stuknięcie zaznacza · przeciągnięcie przesuwa kamerę · szczypanie przybliża · przytrzymanie – idź tam</li><li><b>Warsztat</b> (od handlarza): wytwarzaj meble i broń ze złomu, drewna, tkaniny i plastiku – każdy przedmiot wymaga planu; przerabiaj przedmioty na materiały. E przy warsztacie go otwiera.</li><li><b>Studnia</b> i <b>zbieracz wody</b> (na zewnątrz baru): same zbierają brudną wodę – studnia co jakiś czas 1 L (mieści tylko 1 L), zbieracz 1–2 L co 4 godziny (do 10 L). E obok nich zbiera wodę; konserwator robi to, gdy nie ma nic do naprawy.</li>' +
+    '<li><b>Apteczka:</b> ranni pracownicy (poniżej 60 % zdrowia) idą do wolnej apteczki i leczą się tam przez jakiś czas, gdy praca na to pozwala (ciężko ranni – poniżej 25 % – idą i tak). Gdy odzyskają co najmniej 10 %, przerywają, jeśli są potrzebni: ochrona przy bójce, kucharz przy daniu, barman przy zamówieniu. Znokautowani pracownicy są tam zanoszeni i szybciej się budzą.</li>' +
     '<li><b>Destylatory:</b> destylator wody robi czystą wodę (2 L brudnej → 1 L) i wino (4 L wody + 4 kg owoców → 3 wina); destylator alkoholu robi wódkę (2 L wody + 4 kg ziemniaków → 1) i bimber (4 L wody + 8 kg ziemniaków + 2 kg owoców → 4). E przy nim otwiera jego okno: <b>Zrób</b> dodaje partię do kolejki, <b>Auto</b> ją powtarza. Pracuje sam; składniki są brane z magazynu, gdy partia startuje. Ty albo konserwator odbieracie to, co zrobił – dopiero wtedy może ruszyć następna partia.</li>' +
-    '<li><b>Narzędzia:</b> noś <b>siekierę</b>, <b>kilof</b> albo <b>młot</b> jako broń (Stats). Wtedy E ścina drzewa, pniaki, płoty i stare łodzie (drewno, złom) albo rozbija skały i ściany poza barem (materiały budowlane). Siekierą i E na dzikim kaktusie wytniesz sok (sok z kaktusa do drinków) – kaktus zostaje i po 2 dniach znowu jest pełny. Świecące grzyby w jaskiniach zbierzesz przez E – odrastają po 3 dniach.</li>' +
+    '<li><b>Narzędzia:</b> noś <b>siekierę</b>, <b>kilof</b> albo <b>młot</b> jako broń (Stats). Wtedy E ścina drzewa, pniaki, płoty i stare łodzie (drewno, złom) albo rozbija skały i ściany poza barem (materiały budowlane). Siekierą i E na dzikim kaktusie wytniesz sok (sok z kaktusa do drinków) – kaktus zostaje i po 2 dniach znowu jest pełny. Świecące grzyby w jaskiniach zbierzesz przez E – odrastają po 3 dniach. Daj konserwatorowi siekierę (Personel → broń), a też będzie wycinał sok z kaktusów; pracownicy nigdy nie rąbią drzew ani nie kruszą skał.</li>' +
     '<li><b>E</b> akcja: przyjmij zamówienie gościa obok (albo po drugiej stronie lady) – staje się karteczką u góry po lewej; E przy ladzie miesza napoje, E przy kuchence gotuje (zamówienia zrobione przez ciebie dają premię 1–5 %, maks. 10 M); podaj; buduj / naprawiaj / sprzątaj; handluj z handlarzem; postaw orzechówkę na ołtarzyku szczura; pogadaj z prorokiem; ciągnij nieprzytomnego (E ponownie, żeby puścić); wezwij Zakon do znokautowanego złodzieja</li>' +
     '<li><b>F</b> atakuj najbliższego zadymiarza (nie przez ściany)</li>' +
     '<li><b>Q</b> odstaw to, co niesiesz: zostaje tam skrzynka (nawet w magazynie – podnieś ją przez E, żeby trafiła na stan). Złodzieje biorą najpierw skrzynki, a szczury zjadają z nich jedzenie – nie zostawiaj ich byle gdzie.</li>' +
@@ -1151,6 +1160,15 @@ LK.LANGS.pl = {
   'aistate.feral': 'poluje',
   'say.feralSnap': ['GRAAAAH!', 'Hhhh… MIĘSO!', 'RRAAARGH!'],
   'say.feralGrowl': ['Grrr…', 'Hhhhrrr…', 'Mięęęso…'],
+  'log.roamerSeen': 'Po okolicy włóczy się dziki ghul – trzymaj się od niego z daleka.',
+  'log.roamerIn': 'Włóczący się ghul wszedł do baru: {name}!',
+  'log.devRoamer': 'Dev: pojawia się włóczący się ghul.',
+  'log.devRoamerMax': 'Dev: już jest {max} włóczących się ghuli.',
+  'dev.roamer': 'Włóczący się ghul',
+  'dev.roamerTip': 'Na skraju mapy pojawia się włóczący się dziki ghul (najwyżej 3)',
+  'log.ratGnawWall': 'Szczur gryzie ścianę magazynu od zewnątrz!',
+  'log.ratMadeWindow': 'Szczur przegryzł dziurę w ścianie magazynu – teraz to okno (złodzieje też z niego skorzystają).',
+  'label.ratHole': 'PRZEGRYZIONE!',
   'log.ghoulsComing': 'Grupa ghuli ({n}) idzie do baru.',
   'log.ghoulsPassing': 'Grupa ghuli ({n}) przechodzi drogą.',
   'log.feralSnap': '{name} to DZIKI ghul – atakuje wszystkich!',

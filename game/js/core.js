@@ -149,11 +149,12 @@ LK.SHEETS = {
   malePerson: 'characters/character_malePerson_sheetHD.png',
   femalePerson: 'characters/character_femalePerson_sheetHD.png',
   soldier: 'characters/character_soldier_sheetHD.png',  // Order of the Holy Flame (tools/make_soldier_sheet.py)
-  // ghouls (js/ghouls.js, tools/make_ghoul_sheet.py): the feral sheets differ only by faintly amber eyes
-  ghoulMale: 'characters/character_ghoulMale_sheetHD.png',
-  ghoulFemale: 'characters/character_ghoulFemale_sheetHD.png',
-  ghoulMaleFeral: 'characters/character_ghoulMaleFeral_sheetHD.png',
-  ghoulFemaleFeral: 'characters/character_ghoulFemaleFeral_sheetHD.png'
+  // ghouls (js/ghouls.js): Kenney's zombie (gfx/new_characters, CC0); feral ones: the same with orange-red eyes
+  // (tools/make_zombie_feral.py). Male / female keys kept so older saves load - both use the zombie
+  ghoulMale: 'new_characters/character_zombie_sheetHD.png',
+  ghoulFemale: 'new_characters/character_zombie_sheetHD.png',
+  ghoulMaleFeral: 'characters/character_zombieFeral_sheetHD.png',
+  ghoulFemaleFeral: 'characters/character_zombieFeral_sheetHD.png'
 };
 LK.tinted = {};
 // returns a canvas/img with hue shift; built once per (sheet,hue)
