@@ -4,7 +4,7 @@ var LK = window.LK || {};
 window.LK = LK;
 
 // the game's version (semantic: major.minor.patch) - main menu, About, game menu, saves, release README (tools/build.js)
-LK.VERSION = '1.0.0';
+LK.VERSION = '1.1.0';
 
 LK.GFX = '../gfx/';
 LK.TW = 128;           // screen tile width at zoom 1
@@ -118,6 +118,47 @@ LK.drawIso = function (ctx, name, sx, sy, z, opt) {
     const w = im.width * s, h = im.height * s;
     LK.blit(ctx, im, 0, 0, im.width, im.height, sx - w / 2 + dx, sy + (opt.dy == null ? 14 : opt.dy) * z - h, w, h);
   }
+};
+// the screen rectangle of an object's main sprite { x0, y0, x1, y1 } (the same placement as drawIso; for tapping /
+// clicking what you see - tall things like the workbench or a distiller reach a tile or two up the screen)
+LK.furnScreenRect = function (o) {
+  const d = LK.FURNITURE[o.type] || {}, name = LK.furnSprite(d, o.rot || 0), z = LK.cam.z;
+  const [sx, sy] = LK.toScreen(o.x + 0.5, o.y + 0.5);
+  const im = LK.iso && LK.iso(name), e = LK.SPRITES && LK.SPRITES[LK.spriteBase(name)];
+  const W = (im && im.width) || (e && e.w) || 0, H = (im && im.height) || (e && e.h) || 0;
+  const anchor = d.anchor && d.anchor !== 'auto' ? d.anchor : e && e.ax != null ? 'point' : (W === 256 && H === 512 ? 'tile' : 'bottom');
+  const dx = (d.dx || 0) * z, dy = (d.dy || 0) * z;
+  if (anchor === 'point' && W) { const s = z * ((e && e.scale) || 1) * (d.big || 1); const x0 = sx - (e ? e.ax : W / 2) * s + dx, y0 = sy - (e ? e.ay : H) * s + dy; return { x0, y0, x1: x0 + W * s, y1: y0 + H * s }; }
+  if (anchor === 'tile') {
+    const s = 0.5 * z * (d.big || 1), dir = name.length > LK.spriteBase(name).length ? name.slice(LK.spriteBase(name).length + 1) : '';
+    const bb = (e && e.bb && e.bb[dir]) || [0, 0, 256, 512];
+    const x0 = sx + (bb[0] - 128) * s + dx, y0 = sy + (bb[1] - 437) * s + dy;
+    return { x0, y0, x1: x0 + bb[2] * s, y1: y0 + bb[3] * s };
+  }
+  if (W) { const s = (d.scale || 1.15) * z, w = W * s, h = H * s, y1 = sy + (d.dy == null ? 14 : d.dy) * z; return { x0: sx - w / 2 + dx, y0: y1 - h, x1: sx + w / 2 + dx, y1 }; }
+  return { x0: sx - 32 * z, y0: sy - 64 * z, x1: sx + 32 * z, y1: sy + 16 * z };
+};
+// the object the player taps / clicks at screen point (px, py): the front-most one whose picture is there
+// (the object standing on that ground tile always counts); null = none
+// an object that is not drawn right now (picked mushrooms, something growing back unseen - as in render.js)
+LK.objHidden = function (o) {
+  const def = LK.FURNITURE[o.type] || {};
+  return !!((def.produce && def.produce.hideEmpty && o.built && o.prodNext != null && !(o.prod >= 1)) || (def.harvest && def.harvest.hide && LK.regrowing && LK.regrowing(o)));
+};
+// ok(o): only objects that pass count (e.g. "can be picked up": a tree in front must not hide the well behind it)
+LK.objAtScreen = function (px, py, ok) {
+  const w = LK.state.world, [fx, fy] = LK.toTile(px, py), x = Math.floor(fx), y = Math.floor(fy);
+  const pass = o => !!o && !LK.objHidden(o) && (!ok || ok(o));
+  const own = LK.objOnTile ? LK.objOnTile(x, y) : w.objAt(x, y);
+  let best = pass(own) ? own : null, bk = best ? best.x + best.y : -1e9;
+  for (let dy2 = 0; dy2 <= 3; dy2++) for (let dx2 = 0; dx2 <= 3; dx2++) {     // sprites reach up the screen = towards smaller x + y
+    if (!dx2 && !dy2) continue;
+    const o = w.objAt(x + dx2, y + dy2);
+    if (!pass(o) || o.x + o.y <= bk) continue;
+    const r = LK.furnScreenRect(o);
+    if (px >= r.x0 && px <= r.x1 && py >= r.y0 && py <= r.y1) { best = o; bk = o.x + o.y; }
+  }
+  return best || null;
 };
 // Furniture may consist of several sprites: `parts: [{ sprite, dx, dy, tx, ty, block }]`.
 //   dx, dy  pixel offset of the part's anchor from the main sprite's (screen px at zoom 1), scaled with `big`
@@ -273,6 +314,79 @@ LK.applyMods = function () {
   if (m.images) for (const [path, url] of Object.entries(m.images)) { const im = new Image(); im.src = url; LK.images[path] = im; }
   return true;
 };
+// ---------- untrusted data: map files, save files (somebody may have sent them) ----------
+// LK.scrubData: a deep copy without dangerous keys (__proto__ …, odd characters) and without < > in any text.
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const KEY_OK = /^[\p{L}\p{N}_$ :,.+\-]{1,80}$/u;
+LK.scrubData = function (v, depth) {
+  depth = depth || 0;
+  if (depth > 60) return null;
+  if (typeof v === 'string') return (v.length > 4000 ? v.slice(0, 4000) : v).replace(/[<>]/g, '');
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  if (typeof v === 'boolean' || v === null) return v;
+  if (Array.isArray(v)) return v.map(x => { const r = LK.scrubData(x, depth + 1); return r === undefined ? null : r; });
+  if (typeof v !== 'object') return undefined;
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (BAD_KEYS.has(k) || !KEY_OK.test(k)) continue;
+    const r = LK.scrubData(v[k], depth + 1);
+    if (r !== undefined) out[k] = r;
+  }
+  return out;
+};
+// A map's own furniture / ingredients / goods blocks: item keys are plain identifiers, text fields are text, the
+// fields that name things (sprite, kind, unit …) carry no quotes or markup, every other value is a number / flag.
+LK.ITEM_KEY = /^[A-Za-z0-9_-]{1,40}$/;
+const SAFE_WORD = /^[^<>"'&`\\\x00-\x1f]{0,60}$/;
+const TEXT_FIELDS = new Set(['name', 'desc']), WORD_FIELDS = new Set(['sprite', 'kind', 'type', 'unit', 'icon', 'tech', 'anchor', 'cat', 'item', 'tool', 'after', 'leaves', 'side']);
+const LIST_FIELDS = new Set(['tags', 'dirs', 'actions']);
+function cleanEntry(v, key, depth) {
+  if (v === null) return null;                                // null = "removed on this map"
+  if (depth > 8) return undefined;
+  if (typeof v === 'string') {
+    if (TEXT_FIELDS.has(key)) return v.replace(/[\r\n\u2028\u2029]/g, ' ').slice(0, 200);
+    if (WORD_FIELDS.has(key)) return SAFE_WORD.test(v) && (key !== 'cat' || ['stock', 'goods', 'furn'].includes(v)) ? v : undefined;
+    const n = Number(v);
+    return v.trim() !== '' && isFinite(n) ? n : undefined;    // anything else is a number (price, time …)
+  }
+  if (typeof v === 'number') return isFinite(v) ? v : undefined;
+  if (typeof v === 'boolean') return v;
+  if (Array.isArray(v)) {
+    if (LIST_FIELDS.has(key)) return v.filter(x => typeof x === 'string' && SAFE_WORD.test(x));
+    return v.map(x => cleanEntry(x, key, depth + 1)).filter(x => x !== undefined && x !== null);
+  }
+  if (typeof v !== 'object') return undefined;
+  const out = {};
+  for (const [k, x] of Object.entries(v)) { if (!LK.ITEM_KEY.test(k)) continue; const r = cleanEntry(x, k, depth + 1); if (r !== undefined) out[k] = r; }
+  return out;
+}
+// a map definition from a file / a save, made safe (a cleaned copy; null = not a map)
+LK.cleanMapDef = function (raw) {
+  const d = LK.scrubData(raw);
+  if (!d || typeof d !== 'object' || Array.isArray(d) || !Array.isArray(d.ground) || !Array.isArray(d.rooms)) return null;
+  const num = (v, dflt) => { const n = typeof v === 'number' ? v : Number(v); return isFinite(n) ? n : dflt; };
+  for (const kind of Object.keys(LK.DATA_KINDS)) {
+    if (d[kind] == null) continue;
+    const blk = {};
+    if (typeof d[kind] === 'object' && !Array.isArray(d[kind])) for (const [k, v] of Object.entries(d[kind])) {
+      if (!LK.ITEM_KEY.test(k)) continue;
+      if (v === null) blk[k] = null; else if (v && typeof v === 'object' && !Array.isArray(v)) blk[k] = cleanEntry(v, null, 0);
+    }
+    if (Object.keys(blk).length) d[kind] = blk; else delete d[kind];
+  }
+  if (d.name != null) d.name = String(d.name).replace(/[\r\n\u2028\u2029]/g, ' ').slice(0, 60);
+  for (const f of ['ground', 'rooms', 'floors', 'road']) if (d[f] != null) d[f] = (Array.isArray(d[f]) ? d[f] : []).map(r => String(r == null ? '' : r).replace(/[^A-Za-z0-9.,=~#^ \-]/g, '.').slice(0, 400)).slice(0, 400);
+  const side = s => ['N', 'S', 'W', 'E'].includes(s) ? s : 'N';
+  if (d.objects != null) d.objects = (Array.isArray(d.objects) ? d.objects : []).filter(o => o && typeof o === 'object' && typeof o.type === 'string' && LK.ITEM_KEY.test(o.type))
+    .map(o => Object.assign({}, o, { x: Math.floor(num(o.x, 0)), y: Math.floor(num(o.y, 0)) }, o.rot != null ? { rot: (Math.floor(num(o.rot, 0)) % 4 + 4) % 4 } : null));
+  for (const f of ['doors', 'windows']) if (d[f] != null) d[f] = (Array.isArray(d[f]) ? d[f] : []).filter(o => o && typeof o === 'object').map(o => ({ x: Math.floor(num(o.x, 0)), y: Math.floor(num(o.y, 0)), side: side(o.side) }));
+  if (d.gates != null) d.gates = (Array.isArray(d.gates) ? d.gates : []).filter(o => o && typeof o === 'object').map(o => ({ x: Math.floor(num(o.x, 0)), y: Math.floor(num(o.y, 0)), type: SAFE_WORD.test(String(o.type)) ? String(o.type) : 'both' }));
+  if (d.route != null) d.route = (Array.isArray(d.route) ? d.route : []).map(v => Math.floor(num(v, 0)));
+  for (const f of ['playerStart', 'merchantSpot']) if (d[f] != null) { if (d[f] && typeof d[f] === 'object') d[f] = { x: Math.floor(num(d[f].x, 0)), y: Math.floor(num(d[f].y, 0)) }; else delete d[f]; }
+  if (d.edgeOverride != null) { const eo = {}; if (typeof d.edgeOverride === 'object') for (const [k, v] of Object.entries(d.edgeOverride)) if (/^-?\d+,-?\d+,[NW]$/.test(k) && typeof v === 'string' && SAFE_WORD.test(v)) eo[k] = v; d.edgeOverride = eo; }
+  return d;
+};
+
 // ---------- per-map furniture and items ----------
 // data/furniture.js and data/items.js hold the DEFAULT lists. A map may change them for itself with its own blocks
 // (in the map file): furniture / ingredients / goods = { key: entry | null }:
@@ -287,6 +401,7 @@ LK.mergeData = function (base, over) {
   if (!over || !Object.keys(over).length) return base;
   const out = Object.assign({}, base);
   for (const [k, v] of Object.entries(over)) {
+    if (!LK.ITEM_KEY.test(k)) continue;                       // item keys are plain identifiers (they end up in the page)
     if (v === null) { delete out[k]; continue; }
     if (!v || typeof v !== 'object') continue;
     const e = out[k] ? Object.assign({}, out[k]) : {};

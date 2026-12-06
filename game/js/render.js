@@ -169,7 +169,7 @@ LK.Render = {
     const picking = LK.ui && LK.ui.pickPost, sel = LK.ui && LK.ui.selected;
     if (picking || (sel && sel.kind === 'employee' && sel.task === 'security')) {
       for (const c of S.chars) {
-        if (c.kind !== 'employee' || !c.guardPost) continue;
+        if (c.kind !== 'employee' || !c.guardPost || c.task !== 'security' || !['bar', 'stay'].includes(LK.guardMode ? LK.guardMode(c) : 'bar')) continue;   // only guards who use a post
         const mine = c === picking || c === sel;
         this.diamond(ctx, c.guardPost.x, c.guardPost.y, mine ? 'rgba(80,170,255,0.35)' : 'rgba(80,170,255,0.15)', '#5af', mine ? 2 : 1);
         const [px, py] = LK.toScreen(c.guardPost.x + 0.5, c.guardPost.y + 0.5);
@@ -181,7 +181,9 @@ LK.Render = {
     const faced = LK.touchMode && !build && !picking && !LK.splashOpen && S.player && S.player.active;
     const hov = faced ? LK.facingTile(S.player) : LK.touchMode && !build && !picking ? null : LK.input && LK.input.hover;
     if (hov) {
-      const [hx, hy] = hov;
+      let [hx, hy] = hov;
+      // Pick up: outline the tile of the object it would take (the tapped picture - tall things reach up the screen)
+      if (build && LK.ui.build.tool === 'pick' && LK.input.mouse && LK.objAtScreen) { const o = LK.objAtScreen(LK.input.mouse[0], LK.input.mouse[1], q => !LK.takeError(q)); if (o) { hx = o.x; hy = o.y; } }
       if (w.inb(hx, hy)) {
         if (picking) this.diamond(ctx, hx, hy, w.walkable(hx, hy) ? 'rgba(80,170,255,0.3)' : 'rgba(255,60,60,0.3)', w.walkable(hx, hy) ? '#5af' : '#f55', 2);
         else if (faced) this.diamond(ctx, hx, hy, 'rgba(255,255,255,0.10)', 'rgba(255,255,255,0.6)', 2);

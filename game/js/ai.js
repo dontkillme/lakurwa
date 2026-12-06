@@ -413,10 +413,13 @@ LK.newJob = (type, data) => Object.assign({ type, phase: 'go', pathed: false }, 
 // ======================================================================
 LK.employeeAI = function (c, dt) {
   if (!c.active) return;
+  // a road guard's calm pace belongs to patrolling only (not to another task, a job, a trip, a fight)
+  if (c.speedMul && c.speedMul !== 1 && !(c.task === 'security' && LK.guardMode && LK.guardMode(c) === 'road' && !c.trip && !c.job && !c.hostile)) c.speedMul = 1;
   if (c.trip && !(c.hostile && !c.away) && LK.supplyAI(c)) return;   // on a supply trip (supplies.js) - attacked on the way: fights back first
   const S = LK.state, w = S.world;
-  if (c.hostile && LK.roamerOutOfBounds && LK.roamerOutOfBounds(c, c.hostile)) c.hostile = null;   // a roaming ghoul left the bar: let him go
-  if (c.hostile) { if (c.job && c.job.type !== 'drag') LK.dropJob(c); LK.fightStep(c, dt); return; }
+  // out of his area: let go (security: by mode, guards.js; others: a roaming ghoul that left the bar)
+  if (c.hostile && (c.task === 'security' && LK.guardLeash ? LK.guardLeash(c, c.hostile) : LK.roamerOutOfBounds && LK.roamerOutOfBounds(c, c.hostile))) { c.hostile = null; c.path = []; }
+  if (c.hostile) { if (c.job && c.job.type !== 'drag') LK.dropJob(c); if (c.speedMul) c.speedMul = 1; LK.fightStep(c, dt); return; }   // (a road guard's calm pace: not in a fight)
   if (c.job || c.work) { LK.runJob(c); if (c.job) return; }
   // a restock trip (LK.startRestock) or goods still on his back: that first
   if (c.restockFor) { const m = c.restockFor; c.restockFor = null; c.say(LK.t('say.restockGo'), 2); c.job = LK.newJob('restock', { merchant: m }); return; }
@@ -464,7 +467,7 @@ LK.employeeAI = function (c, dt) {
     const job = LK.findFixJob(c) || (LK.findActionJob && LK.findActionJob(c)) || (LK.findCraftJob && LK.findCraftJob(c));   // nothing to fix: gather (produce.js), then the workbench queue
     if (job) { c.job = job; return; }
   } else if (t === 'security') {
-    if (LK.securityAI(c)) return;
+    if (LK.guardMode && LK.guardMode(c) !== 'bar' ? LK.guardAI(c) : LK.securityAI(c)) return;   // modes: guards.js
   }
   // idle: wander around the bar from time to time
   if (!c.path.length && Math.random() < 0.08) {
@@ -509,7 +512,7 @@ LK.securityAI = function (c) {
   if (downThief) { c.job = LK.newJob('callOrder', { thief: downThief, tries: 0 }); return true; }
   // a fight is going on
   const aggressors = S.chars.filter(o => o.kind === 'client' && o.hostile && o.active && w.isBar(o.tx, o.ty) && !(o.hostile.roamer && !w.isBar(o.hostile.tx, o.hostile.ty)) ||   // (not a guest defending himself from a roamer outside) (o.kind === 'client' && o.hostile && o.hostile.isStaff() && o.active && LK.ghoulInBar(o)) ||
-    (LK.feralOn(o) && o.active && (o.roamer ? w.isBar(o.tx, o.ty) : LK.dist(o.x, o.y, c.x, c.y) < 15)));   // a feral ghoul: anywhere near, even between two attacks; a roaming one only in the bar
+    (LK.feralOn(o) && o.active && (o.roamer ? w.isBar(o.tx, o.ty) || (LK.ghoulHeadingIn && LK.ghoulHeadingIn(o)) : LK.dist(o.x, o.y, c.x, c.y) < 15)));   // a roamer: in the bar, or heading in (intercepted)   // a feral ghoul: anywhere near, even between two attacks; a roaming one only in the bar
   if (aggressors.length) {
     // build the ring if we own ring poles (never for a feral ghoul)
     const ringF = aggressors.find(a => a.hostile && a.hostile.kind !== 'player' && a.hostile !== c && !a.thief && !a.hostile.thief && !LK.isFeral(a) && !LK.isFeral(a.hostile));

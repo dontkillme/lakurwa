@@ -46,7 +46,7 @@ LK.ui = {
   // one window at a time: opening a window ends build mode (except its own Map file window)
   toggle(name) {
     if (this.panel === name) return this.close();
-    if (this.buildMode && name !== 'map') this.toggleBuild();
+    if (this.buildMode) this.toggleBuild();
     if (this.pickPost) this.endPickPost();                     // choosing a post ends too
     if (this.itemMenu) this.closeItemMenu();
     this.panel = name;
@@ -131,7 +131,7 @@ LK.ui = {
       const c = o.client, k = c.ai.waitT != null ? LK.clamp(1 - c.ai.waitT / c.patience, 0, 1) : 1;
       const icon = o.kind === 'drink' ? LK.iconHTML((LK.INGREDIENTS[Object.keys(o.recipe.parts)[0]] || {}).icon || 'beer', 26) : LK.iconHTML('bowl', 26);
       const mine = o.worker && o.worker.kind === 'player';
-      return '<div class="tk ' + o.kind + (mine ? ' mine' : '') + '" data-oid="' + o.id + '" title="' + esc(T('tray.tip', { guest: c.name })) + '">' + icon +
+      return '<div class="tk ' + (o.kind === 'dish' ? 'dish' : 'drink') + (mine ? ' mine' : '') + '" data-oid="' + esc(o.id) + '" title="' + esc(T('tray.tip', { guest: c.name })) + '">' + icon +
         '<div><b>' + esc(o.recipe.name) + '</b><small>' + esc(c.name.split(' ')[0]) + ' · ' + esc(status(o)) + '</small>' +
         '<i><b style="width:' + Math.round(k * 100) + '%;background:' + (k > 0.5 ? '#6c6' : k > 0.25 ? '#dc4' : '#e44') + '"></b></i></div></div>';
     }).join('');
@@ -207,7 +207,7 @@ LK.ui = {
     // ghouls: "ghoul" for both kinds until a feral one snaps (ghouls.js)
     const who = LK.knownThief(c) ? 'who.thief' : LK.feralOn(c) ? 'who.feral' : c.ghoul ? 'who.ghoul' : 'who.' + c.kind;
     let h = '<b>' + esc(c.name) + '</b> <small>' + esc(T(who)) + (c.task && c.kind === 'employee' ? ' / ' + esc(this.taskName(c.task)) : '') + '</small><br>';
-    h += T('sel.stats', { hp: Math.round(Math.max(0, c.hp)), max: c.maxHp, str: c.str, sta: c.sta, int: c.int }) + '<br>';
+    h += T('sel.stats', { hp: Math.round(Math.max(0, c.hp)) || 0, max: +c.maxHp || 0, str: +c.str || 0, sta: +c.sta || 0, int: +c.int || 0 }) + '<br>';
     if (c.kind === 'client') {
       h += esc(T('sel.mood', { mood: this.moodText(c.mood), v: Math.round(c.mood) })) + '<br>';
       const st = c.ko > 0 ? (c.tied ? 'tied' : 'ko') : c.ai.state;
@@ -287,7 +287,7 @@ LK.ui = {
         else if (c) st = T('apt.rented', { name: c.name, day: r.until, left: r.until - S.day + 1 }) + ' · ' + T(c.inTent ? 'apt.inside' : 'apt.away') +
           (r.price != null && r.price !== price ? ' · ' + T('apt.dealPrice', { price: r.price }) : '');
         else st = o.hp < LK.TENT.minHp ? T('apt.tooBroken') : T('apt.free');
-        h += '<tr' + (c ? '' : ' class="dimrow"') + '><td class="ic"><canvas class="fth" width="34" height="30" data-fthumb="' + o.type + '"></canvas></td>' +
+        h += '<tr' + (c ? '' : ' class="dimrow"') + '><td class="ic"><canvas class="fth" width="34" height="30" data-fthumb="' + esc(o.type) + '"></canvas></td>' +
           '<td class="nm">' + esc(T('apt.tentN', { n: i + 1 })) + ' <small>' + esc(LK.furnName(o.type)) + ' (' + o.x + ', ' + o.y + ') · ' +
           esc(T('apt.appeal', { n: Math.round(LK.tentAppeal(o) * 100) })) + '</small>' +
           '<small class="aptMini">' + esc(T('apt.col.state')) + ': ' + Math.round(o.hp) + ' %' + (o.dirty ? ' 💩' : '') + ' · ' + esc(T('apt.col.income')) + ': ' + (o.rentIncome || 0) + ' M</small></td>' +
@@ -328,11 +328,11 @@ LK.ui = {
         Object.entries(r.parts).map(([k, v]) => {
           const ing = LK.INGREDIENTS[k], st = S.stock[k] || 0;
           return '<tr' + (st < v ? ' class="short"' : '') + '><td class="ic">' + LK.iconHTML(ing.icon, 20) + '</td><td class="nm">' + esc(LK.ingName(k)) + ' <small>' + esc(this.tasteName(ing.type)) + '</small></td>' +
-            '<td class="am"><input type="number" min="0.1" max="2" step="0.1" value="' + v + '" data-k="' + k + '"></td><td class="am">' + LK.fmt(st) + '</td>' +
-            '<td class="un">' + esc(LK.tn('unit', ing.unit, ing.unit)) + '</td><td class="rm"><button data-rm="' + k + '" title="' + esc(T('menuP.remove')) + '">−</button></td></tr>';
+            '<td class="am"><input type="number" min="0.1" max="2" step="0.1" value="' + (+v || 0) + '" data-k="' + esc(k) + '"></td><td class="am">' + LK.fmt(st) + '</td>' +
+            '<td class="un">' + esc(LK.tn('unit', ing.unit, ing.unit)) + '</td><td class="rm"><button data-rm="' + esc(k) + '" title="' + esc(T('menuP.remove')) + '">−</button></td></tr>';
         }).join('') +
         '<tr><td></td><td colspan="5"><select class="addp"><option value="">' + esc(T('menuP.addIng')) + '</option>' + Object.entries(LK.INGREDIENTS)
-          .filter(([k, x]) => (x.kind === 'drink') === (r.kind === 'drink') && !(k in r.parts)).map(([k, x]) => '<option value="' + k + '">' + esc(LK.ingName(k)) + ' (' + esc(this.tasteName(x.type)) + ')</option>').join('') +
+          .filter(([k, x]) => (x.kind === 'drink') === (r.kind === 'drink') && !(k in r.parts)).map(([k, x]) => '<option value="' + esc(k) + '">' + esc(LK.ingName(k)) + ' (' + esc(this.tasteName(x.type)) + ')</option>').join('') +
         '</select></td></tr></tbody></table></div>' +
       '<div class="act"><button class="rdel" title="' + esc(T('menuP.delete')) + '">✕</button></div>';
     const mine = () => { if (r.auto) { delete r.auto; this.renderPanel(); } };   // edited by the player: his recipe now (never replaced)
@@ -380,7 +380,7 @@ LK.ui = {
     const av = LK.weaponChoices(c);
     return weapons.filter(k => av[k] || c.weapon === k).map(k => {
       const hands = c.weapon !== k && av[k] && av[k][1] > 0;
-      return '<option value="' + k + '"' + (c.weapon === k ? ' selected' : '') + (hands ? ' title="' + esc(T('staffP.weaponHands')) + '"' : '') + '>' +
+      return '<option value="' + esc(k) + '"' + (c.weapon === k ? ' selected' : '') + (hands ? ' title="' + esc(T('staffP.weaponHands')) + '"' : '') + '>' +
         esc(LK.goodName(k)) + (hands ? ' ✋' : '') + '</option>';
     }).join('');
   },
@@ -405,14 +405,22 @@ LK.ui = {
     return '<label class="sw" title="' + esc(T('staffP.canRestockTip')) + '"><input type="checkbox" data-restock="' + c.id + '"' + (c.canRestock ? ' checked' : '') + '> ' + esc(T('staffP.canRestock')) + '</label> ';
   },
   // security: choose where he stands guard (📍) / back to the entrance (✕)
+  // + his mode (guards.js): bar protection / follow owner / stay ground / road protection; posts for bar and stay
   postButtons(c) {
     if (c.kind !== 'employee' || c.task !== 'security') return '';
-    return '<button data-post="' + c.id + '" title="' + esc(T('post.tip')) + '">' + esc(T(c.guardPost ? 'post.change' : 'post.set')) + '</button>' +
-      (c.guardPost ? '<button data-postclear="' + c.id + '" title="' + esc(T('post.clearTip')) + '">✕</button>' : '') + ' ';
+    const mode = LK.guardMode(c);
+    return '<select data-gmode="' + c.id + '" title="' + esc(T('guard.modeTip')) + '">' + LK.GUARD_MODES.map(m => '<option value="' + m + '"' + (m === mode ? ' selected' : '') + '>' + esc(T('guard.mode.' + m)) + '</option>').join('') + '</select> ' +
+      (mode === 'bar' || mode === 'stay' ? '<button data-post="' + c.id + '" title="' + esc(T('post.tip')) + '">' + esc(T(c.guardPost ? 'post.change' : 'post.set')) + '</button>' +
+      (c.guardPost && mode === 'bar' ? '<button data-postclear="' + c.id + '" title="' + esc(T('post.clearTip')) + '">✕</button>' : '') : '') + ' ';
   },
   bindPostButtons(el) {
     const find = id => LK.state.chars.find(q => q.id == id);
     el.querySelectorAll('[data-post]').forEach(b => b.onclick = () => this.startPickPost(find(b.dataset.post)));
+    el.querySelectorAll('[data-gmode]').forEach(s => s.onchange = () => {
+      const c = find(s.dataset.gmode);
+      if (c && LK.setGuardMode(c, s.value)) LK.log(T('log.guardMode', { name: c.name, mode: T('guard.mode.' + s.value) }), 'good');
+      if (this.panel) this.renderPanel(); if ($('selInfo')) $('selInfo').dataset.cid = '';
+    });
     el.querySelectorAll('[data-postclear]').forEach(b => b.onclick = () => {
       const c = find(b.dataset.postclear); c.guardPost = null; c.path = [];
       LK.log(T('log.postClear', { name: c.name })); this.renderPanel(); if ($('selInfo')) $('selInfo').dataset.cid = '';
@@ -446,7 +454,7 @@ LK.ui = {
     const c = this.pickPost, w = LK.state.world;
     if (!c) return false;
     if (!w.inb(x, y) || !w.walkable(x, y) || w.pathTo(c.tx, c.ty, x, y) === null) { LK.log(T('log.postBad'), 'warn'); return false; }
-    c.guardPost = { x, y }; c.path = []; LK.dropJob(c);
+    c.guardPost = { x, y }; c.guardPostAuto = false; c.postRetry = 0; c.path = []; LK.dropJob(c);
     LK.log(T('log.postSet', { name: c.name }), 'good');
     this.endPickPost();
     this.selected = c; if ($('selInfo')) $('selInfo').dataset.cid = '';
@@ -605,7 +613,7 @@ LK.ui = {
     const des = S.desired || {};
     const row = (icon, name, n, unit, dim, extra, desired) => '<tr' + (dim ? ' class="dim"' : '') + '><td class="ic">' + icon + '</td><td class="nm">' + esc(name) +
       (extra ? ' <small>' + esc(extra) + '</small>' : '') + '</td><td class="am">' + n + '</td><td class="de">' +
-      (desired ? '<input type="number" min="0" step="1" data-desired="' + desired + '" value="' + (des[desired] || 0) + '" title="' + esc(T('storageP.desiredTip')) + '">' : '') +
+      (desired ? '<input type="number" min="0" step="1" data-desired="' + esc(desired) + '" value="' + (+des[desired] || 0) + '" title="' + esc(T('storageP.desiredTip')) + '">' : '') +
       '</td><td class="un">' + esc(unit) + '</td></tr>';
     const sect = title => '<tr class="sec"><th colspan="5">' + esc(title) + '</th></tr>';
     const furnIcon = k => '<canvas class="fth" width="34" height="30" data-fthumb="' + esc(k) + '"></canvas>';
@@ -736,8 +744,8 @@ LK.ui = {
         const where = [e.hand > 0 ? '✋' + f(e.hand) : '', e.store > 0 ? '📦' + f(e.store) : ''].filter(Boolean).join(' ');
         const id = cat + ':' + e.key;
         h += '<tr><td>' + (ic ? LK.iconHTML(ic, 18) + ' ' : '') + esc(name) + ' <small title="' + esc(T('shop.sellWhereTip')) + '">' + where + '</small></td><td>' + e.price + ' M</td><td>×' + f(have) + '</td>' +
-          '<td><button data-sell="' + id + '" data-n="1"' + (have >= 1 || cat === 'stock' ? '' : ' disabled') + '>' + esc(T('shop.sell')) + '</button>' +
-          (have > 1 ? ' <button data-sell="' + id + '" data-n="all" title="' + esc(T('shop.sellAllTip', { money: Math.round(e.price * (cat === 'stock' ? have : Math.floor(have))) })) + '">' + esc(T('shop.sellAll')) + '</button>' : '') + '</td></tr>';
+          '<td><button data-sell="' + esc(id) + '" data-n="1"' + (have >= 1 || cat === 'stock' ? '' : ' disabled') + '>' + esc(T('shop.sell')) + '</button>' +
+          (have > 1 ? ' <button data-sell="' + esc(id) + '" data-n="all" title="' + esc(T('shop.sellAllTip', { money: Math.round(e.price * (cat === 'stock' ? have : Math.floor(have))) })) + '">' + esc(T('shop.sellAll')) + '</button>' : '') + '</td></tr>';
       }
       h += '</table>';
     }
@@ -775,7 +783,7 @@ LK.ui = {
       else h += '<table class="stab"><thead><tr><th></th><th>' + esc(T('bench.col.item')) + '</th><th>' + esc(T('bench.col.mats')) + '</th><th class="am">' + esc(T('bench.col.time')) + '</th><th></th></tr></thead><tbody>' +
         owned.map(i => { const r = LK.craftRecipe(i.cat, i.key), ok = LK.hasMats(r.mats) && !full;
           return '<tr><td class="ic">' + this.itemIcon(i.cat, i.key) + '</td><td class="nm">' + esc(LK.itemName(i.cat, i.key)) + '</td><td>' + matsHTML(r.mats) + '</td><td class="am">' + r.time + ' s</td>' +
-            '<td><button data-craft="' + i.cat + ':' + i.key + '"' + (ok ? '' : ' disabled') + '>' + esc(T('bench.craft')) + '</button></td></tr>'; }).join('') + '</tbody></table>';
+            '<td><button data-craft="' + esc(i.cat + ':' + i.key) + '"' + (ok ? '' : ' disabled') + '>' + esc(T('bench.craft')) + '</button></td></tr>'; }).join('') + '</tbody></table>';
       if (owned.length < all.length) h += '<p class="hint">' + esc(T('bench.morePlans', { n: all.length - owned.length })) + '</p>';
     } else {
       const list = all.filter(i => ((i.cat === 'furn' ? S.furn : S.goods)[i.key] || 0) > 0);
@@ -783,7 +791,7 @@ LK.ui = {
       else h += '<table class="stab"><thead><tr><th></th><th>' + esc(T('bench.col.item')) + '</th><th>' + esc(T('bench.col.back', { lo: Math.round(C.recycle[0] * 100), hi: Math.round(C.recycle[1] * 100) })) + '</th><th class="am">' + esc(T('bench.col.time')) + '</th><th></th></tr></thead><tbody>' +
         list.map(i => { const r = LK.craftRecipe(i.cat, i.key), n = (i.cat === 'furn' ? S.furn : S.goods)[i.key], cr = i.cat === 'furn' ? LK.craftedCount(i.key) : 0;
           return '<tr><td class="ic">' + this.itemIcon(i.cat, i.key) + '</td><td class="nm">' + esc(LK.itemName(i.cat, i.key)) + ' ×' + n + (cr ? ' <small>🔨' + cr + '</small>' : '') + '</td><td>' + esc(LK.matsText(r.mats)) + '</td><td class="am">' + r.time + ' s</td>' +
-            '<td><button data-recycle="' + i.cat + ':' + i.key + '"' + (full ? ' disabled' : '') + '>' + esc(T('bench.recycle')) + '</button></td></tr>'; }).join('') + '</tbody></table>';
+            '<td><button data-recycle="' + esc(i.cat + ':' + i.key) + '"' + (full ? ' disabled' : '') + '>' + esc(T('bench.recycle')) + '</button></td></tr>'; }).join('') + '</tbody></table>';
     }
     el.innerHTML = h;
     this.bindInfo(el);
@@ -855,8 +863,8 @@ LK.ui = {
       '</th><th class="am">' + esc(T('still.col.time')) + '</th><th></th></tr></thead><tbody>' +
       ids.map(id => { const r = LK.stillRecipe(o, id);
         return '<tr><td class="ic">' + ing(Object.keys(r.out)[0]) + '</td><td class="nm">' + esc(LK.amountText(r.out)) + '</td><td>' + needHTML(r) + '</td><td class="am">' + LK.timeText(r.time || 60) + '</td>' +
-          '<td class="sw"><button data-smake="' + id + '"' + (full ? ' disabled' : '') + '>' + esc(T('still.make')) + '</button> ' +
-          '<button data-sauto="' + id + '"' + (s.auto === id ? ' class="on"' : '') + ' title="' + esc(T('still.autoTip')) + '">' + esc(T(s.auto === id ? 'still.autoOn' : 'still.autoBtn')) + '</button></td></tr>'; }).join('') + '</tbody></table>';
+          '<td class="sw"><button data-smake="' + esc(id) + '"' + (full ? ' disabled' : '') + '>' + esc(T('still.make')) + '</button> ' +
+          '<button data-sauto="' + esc(id) + '"' + (s.auto === id ? ' class="on"' : '') + ' title="' + esc(T('still.autoTip')) + '">' + esc(T(s.auto === id ? 'still.autoOn' : 'still.autoBtn')) + '</button></td></tr>'; }).join('') + '</tbody></table>';
     el.innerHTML = h;
     this.bindInfo(el);
     el.querySelectorAll('[data-sunq]').forEach(x => x.onclick = () => { LK.unqueueStill(o, +x.dataset.sunq); this.renderPanel(); });
@@ -961,22 +969,51 @@ LK.ui = {
     if (!LK.saveStore.allowed()) { el.innerHTML = '<p class="bad">' + esc(T('save.noConsent')) + '</p>'; return; }
     const fmtDate = ts => new Date(ts).toLocaleString(LK.lang === 'pl' ? 'pl-PL' : 'en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     LK.listSaves().then(list => {
-      const rows = list.filter(s => mode === 'load' || s.key !== LK.SAVE_AUTO);
+      const rows = list.filter(s => mode === 'load' ? s.key !== LK.SAVE_BG || !!s.meta : s.key !== LK.SAVE_AUTO && s.key !== LK.SAVE_BG);   // the background save: only listed when there is one
       el.innerHTML = '<div class="slots">' + rows.map(s => {
         const m = s.meta, can = mode === 'save' || !!m;
         const info = m ? esc(T(m.old ? 'save.metaOld' : 'save.meta', { day: m.day, clock: m.clock || '', money: m.money, rep: m.rep, staff: m.staff || 0, guests: m.guests || 0 })) +
           '<small>' + esc(T('save.when', { date: fmtDate(m.savedAt) })) + (mode === 'save' ? ' · ' + esc(T('save.overwrite')) : '') + '</small>'
           : '<span class="dim">' + esc(T('save.empty')) + '</span>' + (mode === 'save' ? '<small>' + esc(T('save.saveHere')) + '</small>' : '');
-        return '<button class="slot' + (m ? '' : ' empty') + (s.key === LK.SAVE_AUTO ? ' auto' : '') + '" data-slot="' + s.key + '"' + (can ? '' : ' disabled') + '>' +
-          '<b>' + (s.key === LK.SAVE_AUTO ? '⏰ ' : '💾 ') + esc(LK.slotName(s.key)) + '</b><span class="sinfo">' + info + '</span></button>';
-      }).join('') + '</div>' + (onBack ? '<div class="gmenu"><button id="slotBack">↩ ' + esc(T('menu.back')) + '</button></div>' : '');
+        return '<div class="slotRow"><button class="slot' + (m ? '' : ' empty') + (s.key === LK.SAVE_AUTO || s.key === LK.SAVE_BG ? ' auto' : '') + '" data-slot="' + esc(s.key) + '"' + (can ? '' : ' disabled') + '>' +
+          '<b>' + (s.key === LK.SAVE_AUTO ? '⏰ ' : s.key === LK.SAVE_BG ? '📱 ' : '💾 ') + esc(LK.slotName(s.key)) + '</b><span class="sinfo">' + info + '</span></button>' +
+          (m ? '<button class="slotExp" data-exp="' + esc(s.key) + '" title="' + esc(T('save.exportTip')) + '">⬇</button>' : '') + '</div>';
+      }).join('') + '</div>' +
+        '<div class="gmenu fileRow">' + (mode === 'load' ? '<button id="slotImport">📂 ' + esc(T('save.import')) + '</button><input type="file" id="slotFile" accept=".json,application/json" class="hidden">'
+          : '<button id="slotExportNow">⬇ ' + esc(T('save.exportNow')) + '</button>') + '</div>' +
+        (this.slotNote ? '<p class="' + (this.slotNoteOk ? 'good' : 'bad') + '" id="slotNote">' + esc(this.slotNote) + '</p>' : '') +
+        '<p class="hint">' + esc(T('save.backupHint')) + '</p>' +
+        (onBack ? '<div class="gmenu"><button id="slotBack">↩ ' + esc(T('menu.back')) + '</button></div>' : '');
       el.querySelectorAll('[data-slot]').forEach(b => b.onclick = async () => {
         const key = b.dataset.slot;
         el.querySelectorAll('[data-slot]').forEach(x => x.disabled = true);
-        if (mode === 'save') { await LK.saveTo(key); this.renderSlots(el, mode, onLoaded, onBack); }
-        else if (await LK.loadFrom(key)) onLoaded && onLoaded();
-        else this.renderSlots(el, mode, onLoaded, onBack);
+        let ok = false;
+        try { ok = mode === 'save' ? await LK.saveTo(key) : await LK.loadFrom(key); } catch (e) { ok = false; }
+        if (ok && mode === 'load') { onLoaded && onLoaded(); return; }
+        this.slotNote = ok ? null : T(mode === 'save' ? 'save.failedTitle' : 'log.saveBroken');   // shown in the window (the log is hidden under the main menu / on phones)
+        this.renderSlots(el, mode, onLoaded, onBack);
       });
+      this.slotNote = null; this.slotNoteOk = false;            // shown once
+      const said = ok => { this.slotNote = ok ? T('save.exported') : T('save.failedTitle'); this.slotNoteOk = !!ok; this.renderSlots(el, mode, onLoaded, onBack); };
+      el.querySelectorAll('[data-exp]').forEach(b => b.onclick = () => LK.exportSave(b.dataset.exp).then(said, () => said(false)));
+      const now = el.querySelector('#slotExportNow'); if (now) now.onclick = () => LK.exportSave(null).then(said, () => said(false));
+      const imp = el.querySelector('#slotImport'), file = el.querySelector('#slotFile');
+      if (imp && file) {
+        imp.onclick = () => file.click();
+        file.onchange = () => {
+          const f = file.files && file.files[0];
+          if (!f) return;
+          const rd = new FileReader();
+          rd.onload = () => {
+            let ok = false;
+            try { ok = LK.loadFromFile(String(rd.result)); } catch (e) { ok = false; }
+            if (ok) onLoaded && onLoaded();
+            else { this.slotNote = T('log.importBad'); this.renderSlots(el, mode, onLoaded, onBack); }
+          };
+          rd.onerror = () => { this.slotNote = T('log.importBad'); this.renderSlots(el, mode, onLoaded, onBack); };
+          rd.readAsText(f);
+        };
+      }
       const back = el.querySelector('#slotBack'); if (back) back.onclick = onBack;
     }).catch(e => { el.innerHTML = '<p class="bad">' + esc(T('log.saveFailed', { err: e.message })) + '</p>'; });
   },
@@ -1157,45 +1194,71 @@ LK.ui = {
   resetBuild() {
     Object.assign(this.build, { tool: 'furn', furn: null, room: 'B', mini: false });
     if (LK.input) LK.input.drag = false;
-    if (this.panel === 'map') this.close();                 // the "Map file…" panel opened from the build bar
     const a = document.activeElement;
     if (a && a.blur && a !== document.body) a.blur();       // keys go to the game, not to a build button
   },
   renderBuildBar() {
     const S = LK.state, b = this.build, el = $('buildBar');
     const furn = Object.entries(LK.buildableFurn());           // storage + what the owner carries
-    // placing a piece of furniture: the bar folds into one small strip so it doesn't cover the map (phones);
-    // ☰ unfolds it, ✕ stops placing; it unfolds by itself when that furniture runs out
-    const mini = b.tool === 'furn' && b.furn && b.mini && LK.furnAvail(b.furn) > 0;
+    // working with a tool (placing furniture, building rooms, erasing, doors / walls, picking up): the bar folds into
+    // one small strip so it doesn't cover the map (phones); ☰ unfolds it, ✕ stops; placing furniture unfolds by
+    // itself when that furniture runs out
+    const mini = b.mini && (b.tool === 'furn' ? b.furn && LK.furnAvail(b.furn) > 0 : ['room', 'erase', 'door', 'pick'].includes(b.tool));
     el.classList.toggle('mini', !!mini);
     if (mini) {
-      el.innerHTML = '<div class="tools"><span class="placing">' + esc(T('build.placing', { name: LK.furnName(b.furn), n: LK.furnAvail(b.furn) })) + '</span>' +
-        '<button id="rot">' + esc(T('build.rotate')) + '</button> <button id="bbMenu" title="' + esc(T('build.menuTip')) + '">' + esc(T('build.menu')) + '</button>' +
+      const what = b.tool === 'furn' ? T('build.placing', { name: LK.furnName(b.furn), n: LK.furnAvail(b.furn) })
+        : b.tool === 'room' ? T('build.doingRoom', { room: LK.tn('room', b.room, LK.ROOMS[b.room].name), n: LK.materialsAvail() })
+        : T('build.doing.' + b.tool, { n: LK.materialsAvail() });
+      el.innerHTML = '<div class="tools"><span class="placing">' + esc(what) + '</span>' +
+        (b.tool === 'furn' ? '<button id="rot">' + esc(T('build.rotate')) + '</button> ' : '') +
+        '<button id="bbMenu" title="' + esc(T('build.menuTip')) + '">' + esc(T('build.menu')) + '</button>' +
         ' <button id="bbStop" title="' + esc(T('build.stopTip')) + '">✕</button></div>';
-      el.querySelector('#rot').onclick = () => { b.rot = (b.rot + 1) % 4; };
+      const rot = el.querySelector('#rot'); if (rot) rot.onclick = () => { b.rot = (b.rot + 1) % 4; };
       el.querySelector('#bbMenu').onclick = () => { b.mini = false; this.renderBuildBar(); };
-      el.querySelector('#bbStop').onclick = () => { b.furn = null; b.mini = false; this.renderBuildBar(); };
+      // ✕: stop this tool - back to the furniture list with nothing picked (a click on the map does nothing)
+      el.querySelector('#bbStop').onclick = () => this.stopTool();
       return;
     }
     b.mini = false;
     let h = '<div class="tools">' +
       ['furn', 'pick', 'room', 'erase', 'door'].map(k =>
         '<button data-tool="' + k + '"' + (b.tool === k ? ' class="on"' : '') + '>' + esc(T('build.' + k)) + '</button>').join('') +
-      ' <button id="rot">' + esc(T('build.rotate')) + '</button> <button id="claimE">' + esc(T('build.claimE', { cost: LK.CLAIM_COST })) + '</button> <button id="claimS">' + esc(T('build.claimS', { cost: LK.CLAIM_COST })) + '</button> <button id="mapFile">' + esc(T('build.mapFile')) + '</button></div>';
-    if (b.tool === 'furn') h += '<div class="opts">' + (furn.length ? furn.map(([k, [n, hand]]) => '<button data-furn="' + k + '"' + (b.furn === k ? ' class="on"' : '') +
+      ' <button id="rot">' + esc(T('build.rotate')) + '</button> <button id="claimE">' + esc(T('build.claimE', { cost: LK.CLAIM_COST })) + '</button> <button id="claimS">' + esc(T('build.claimS', { cost: LK.CLAIM_COST })) + '</button></div>';
+    if (b.tool === 'furn') h += '<div class="opts">' + (furn.length ? furn.map(([k, [n, hand]]) => '<button data-furn="' + esc(k) + '"' + (b.furn === k ? ' class="on"' : '') +
       (hand ? ' title="' + esc(T('build.inHandsTip', { n: hand })) + '"' : '') + '>' + esc(LK.furnName(k)) + ' ×' + n + (hand ? ' <span class="hand">✋' + hand + '</span>' : '') +
       (LK.craftedCount && LK.craftedCount(k) ? ' <span class="hand" title="' + esc(T('build.craftedTip', { n: LK.craftedCount(k), s: LK.CRAFT.placeTime })) + '">🔨' + LK.craftedCount(k) + '</span>' : '') + '</button>').join('') : '<i>' + esc(T('build.noFurn')) + '</i>') + '</div>';
     if (b.tool === 'room') h += '<div class="opts">' + ['B', 'K', 'S'].map(k => '<button data-room="' + k + '"' + (b.room === k ? ' class="on"' : '') + '>' + esc(LK.tn('room', k, LK.ROOMS[k].name)) + '</button>').join('') + ' <small>' + esc(T('build.roomHint', { n: LK.materialsAvail() })) + '</small></div>';
     if (b.tool === 'door') h += '<div class="opts"><small>' + esc(T('build.doorHint')) + '</small></div>';
     if (b.tool === 'pick') h += '<div class="opts"><small>' + esc(T('build.pickHint')) + '</small></div>';
     el.innerHTML = h;
-    el.querySelectorAll('[data-tool]').forEach(x => x.onclick = () => { b.tool = x.dataset.tool; this.renderBuildBar(); });
-    el.querySelectorAll('[data-furn]').forEach(x => x.onclick = () => { b.furn = x.dataset.furn; b.mini = true; this.renderBuildBar(); });   // fold the bar while placing
-    el.querySelectorAll('[data-room]').forEach(x => x.onclick = () => { b.room = x.dataset.room; this.renderBuildBar(); });
+    // pick up / erase / doors work at once: fold the bar; rooms first choose which room (then fold); furniture: choose one
+    el.querySelectorAll('[data-tool]').forEach(x => x.onclick = () => this.chooseTool(x.dataset.tool));
+    el.querySelectorAll('[data-furn]').forEach(x => x.onclick = () => this.chooseFurn(x.dataset.furn));
+    el.querySelectorAll('[data-room]').forEach(x => x.onclick = () => this.chooseRoom(x.dataset.room));
     el.querySelector('#rot').onclick = () => { b.rot = (b.rot + 1) % 4; };
     el.querySelector('#claimE').onclick = () => LK.claimLand('E');
     el.querySelector('#claimS').onclick = () => LK.claimLand('S');
-    el.querySelector('#mapFile').onclick = () => this.toggle('map');
+  },
+  // build bar buttons. Working tools fold the bar into a strip (renderBuildBar): pick up / erase / doors at once,
+  // rooms once the room is chosen, furniture once a piece is chosen; ✕ (stopTool) = back to the menu, nothing chosen
+  chooseTool(tool) { const b = this.build; b.lastTap = null; b.tool = tool; b.mini = ['pick', 'erase', 'door'].includes(tool); this.renderBuildBar(); },
+  chooseRoom(room) { const b = this.build; b.tool = 'room'; b.room = room; b.mini = true; this.renderBuildBar(); },
+  chooseFurn(key) { const b = this.build; b.tool = 'furn'; b.furn = key; b.mini = true; this.renderBuildBar(); },
+  stopTool() { const b = this.build; b.furn = null; b.tool = 'furn'; b.mini = false; this.renderBuildBar(); },
+  // E / the Use button in build mode with a tool at work: that tool on the selected field (mouse / last tap) - never
+  // the workbench / distiller window next to the owner. false = no tool chosen (E works as usual)
+  // Touch controls only (with a mouse the click builds and E keeps its meaning, e.g. assembling the blueprint next to
+  // the owner). It acts on the outlined field (LK.input.hover - a tile, so walking / zooming doesn't move it) and
+  // never again on the field the last tap already handled (build.lastTap: a door must not cycle twice).
+  buildUse() {
+    const b = this.build, h = LK.input && LK.input.hover;
+    if (!this.buildMode || !LK.touchMode) return false;
+    if (!(['pick', 'erase', 'door', 'room'].includes(b.tool) || (b.tool === 'furn' && b.furn))) return false;
+    if (h && !(b.lastTap && b.lastTap[0] === h[0] && b.lastTap[1] === h[1])) {
+      this.buildClick(h[0], h[1], h[0] + 0.5, h[1] + 0.5, false);
+      b.lastTap = [h[0], h[1]];
+    }
+    return true;
   },
   buildGhost(ctx) {
     const b = this.build, h = LK.input.hover;
@@ -1229,7 +1292,9 @@ LK.ui = {
       if (!LK.furnAvail(b.furn)) b.furn = null;
       this.renderBuildBar();
     } else if (b.tool === 'pick' && !drag) {
-      const o = w.objAt(x, y);
+      // what you tapped: the front-most picture there (tall workbench / distiller), else the object on that tile
+      // (only things that can be taken count as "tapped": a tree's picture in front never blocks the well behind it)
+      const [px, py] = LK.toScreen(fx, fy), o = (LK.objAtScreen && LK.objAtScreen(px, py, q => !LK.takeError(q))) || w.objAt(x, y);
       if (!o) return;
       const err = LK.takeError(o);
       if (err) return LK.log(T(err), 'warn');
@@ -1273,6 +1338,17 @@ LK.ui = {
   },
 
   // ---------------- dialogs ----------------
+  // a save failed completely (storage gone / closed): keep the progress - download it as a file
+  saveFailedOffer(err) {
+    const el = $('toast');
+    if (!el) return;
+    el.innerHTML = '<b class="bad">' + esc(T('save.failedTitle')) + '</b><br><small>' + esc(err || '') + '</small><br>' + esc(T('save.failedHint')) +
+      '<br><button id="saveRescue">⬇ ' + esc(T('save.exportNow')) + '</button>';
+    el.classList.remove('hidden');
+    clearTimeout(this.toastT);
+    this.toastT = setTimeout(() => el.classList.add('hidden'), 30000);
+    const b = el.querySelector('#saveRescue'); if (b) b.onclick = () => { LK.exportSave(null); el.classList.add('hidden'); };
+  },
   rentReport(r) {
     const el = $('toast');
     el.innerHTML = '<b>🔥 ' + esc(T('order.name')) + '</b><br>' + esc(T('rent.line', { rent: r.full != null ? r.full : r.rent, tilesText: LK.rentTilesText(), tents: LK.rentTentCount(), perTent: LK.RENT.perTent })) + '<br>' +

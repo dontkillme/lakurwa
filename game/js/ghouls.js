@@ -44,7 +44,7 @@ LK.isRoamer = c => !!(c && c.roamer);
 // security and the protector rat deal with a roaming ghoul only inside the bar (group ferals: anywhere near)
 LK.ghoulInBar = c => !LK.isRoamer(c) || LK.state.world.isBar(c.tx, c.ty);
 // a fighter c should let go of t: a roamer that left the bar and is not attacking c himself
-LK.roamerOutOfBounds = (c, t) => LK.isRoamer(t) && !LK.state.world.isBar(t.tx, t.ty) && t.hostile !== c;
+LK.roamerOutOfBounds = (c, t) => LK.isRoamer(t) && !LK.state.world.isBar(t.tx, t.ty) && t.hostile !== c && !(t.feral && t.feral.toBar);
 LK.isFeral = c => !!(c && c.ghoul === 'feral');
 LK.feralOn = c => LK.isFeral(c) && !!c.feral && !!c.feral.on && !c.feral.done;   // snapped and still hunting (done = beaten / bored, leaving)
 
@@ -138,6 +138,7 @@ LK.roamerAI = function (c, dt) {
   if (F.done) return false;
   if (c.ai.state === 'toExit') { F.done = true; c.hostile = null; return false; }   // knocked out and woke up: leaves
   const inBar = w.isBar(c.tx, c.ty);
+  if (inBar) F.toBar = false;                                  // arrived (security intercepts on the way: guards.js)
   if (inBar && !F.inBar) { F.inBar = true; F.barUntil = S.simT + LK.rint(R.barStay[0], R.barStay[1]); LK.log(LK.t('log.roamerIn', { name: c.name }), 'bad'); }
   if (!inBar) F.inBar = false;
   if (S.time > c.roamUntil && !c.hostile) { F.done = true; LK.clientLeave(c); return true; }   // time to move on
@@ -154,7 +155,7 @@ LK.roamerAI = function (c, dt) {
   if (F.lookT <= 0) {
     F.lookT = 0.5;
     const n = LK.feralTarget(c, inBar ? LK.GHOUL.huntRange : R.aggro);
-    if (n) { c.hostile = n; F.idleT = 0; if (Math.random() < 0.4) c.say(LK.t('say.feralGrowl'), 1.2); return true; }
+    if (n) { c.hostile = n; F.idleT = 0; if (!inBar) F.toBar = false; if (Math.random() < 0.4) c.say(LK.t('say.feralGrowl'), 1.2); return true; }   // (off to somebody: no longer heading in)
   }
   // nobody to hit: wander
   if (!c.path.length && Math.random() < dt * 0.5) {
@@ -162,8 +163,8 @@ LK.roamerAI = function (c, dt) {
     if (inBar) {
       if (S.simT > F.barUntil && ent) c.goTo(ent.outside[0], ent.outside[1]);   // out again
       else { const p = w.randomFree('B', (x, y) => w.walkable(x, y)); if (p) c.goTo(p[0], p[1]); }
-    } else if (ent && Math.random() < R.barChance) c.goTo(ent.inside[0], ent.inside[1]);
-    else { const p = roamSpot(c); if (p) c.goTo(p[0], p[1]); }
+    } else if (ent && Math.random() < R.barChance) { if (c.goTo(ent.inside[0], ent.inside[1])) F.toBar = true; }
+    else { F.toBar = false; const p = roamSpot(c); if (p) c.goTo(p[0], p[1]); }
   }
   return true;
 };

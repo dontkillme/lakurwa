@@ -11,7 +11,8 @@ LK.pwa = {
   installed: () => typeof window !== 'undefined' && !!((window.matchMedia && window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) || (typeof navigator !== 'undefined' && navigator.standalone)),
   register() {
     if (!this.canWork() || this.reg) return false;
-    this.reg = navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })   // sw.js and its sw-files.js always checked fresh.catch(e => { console.warn('Service worker not registered:', e); return null; });
+    this.reg = navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })   // sw.js and its sw-files.js are always checked fresh
+      .catch(e => { console.warn('Service worker not registered:', e); return null; });
     return true;
   },
   showButton() {

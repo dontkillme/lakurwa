@@ -13,7 +13,8 @@ LK.consent = {
   // run onAccept once the player agreed (now, or after clicking Accept)
   gate(onAccept) {
     // dev/screenshots: #consent=yes accepts without the dialog
-    if (/consent=yes/.test(location.hash)) this.store();
+    // (only for a local copy - file: / localhost; a link to the website can never accept the notice for the player)
+    if (/consent=yes/.test(location.hash) && (location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname))) this.store();
     if (this.given()) { onAccept(); return; }
     const el = document.createElement('div');
     el.id = 'consent';

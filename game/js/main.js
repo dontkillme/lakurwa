@@ -3,6 +3,7 @@
 
 LK.mapId = 'default';
 LK.newGame = function (mapDef) {
+  LK.playedT = 0;
   if (LK.intro && LK.introAbort) LK.introAbort();          // a running introduction never outlives its game
   const def = JSON.parse(JSON.stringify(mapDef || LK.MAPS[LK.mapId] || LK.MAPS['default'] || LK.MAPS[Object.keys(LK.MAPS)[0]]));
   LK.useMapData(def);                                       // this map's furniture / items (its own blocks over the default lists, core.js)
@@ -72,6 +73,7 @@ LK.interact = function (p) {
   if (!p.active) return;
   if (p.dragging) { LK.dropDrag(p); p.say(LK.t('say.drop')); return; }
   if (p.job) LK.dropJob(p);
+  if (p === LK.state.player && LK.ui && LK.ui.buildUse && LK.ui.buildUse()) return;   // build mode: E uses the build tool on the selected field
   const T = p === LK.state.player ? LK.eTarget(p) : null;
   if (T && LK.interactScan(p, T)) return;
   if (LK.interactScan(p, null)) return;
@@ -345,7 +347,7 @@ LK.input = {
     if (LK.ui.itemMenu) LK.ui.closeItemMenu();              // a click on the map closes the item menu
     if (right) { if (LK.ui.pickPost) { LK.ui.endPickPost(); return; } this.rightClick(x, y, fx, fy); return; }
     if (LK.ui.pickPost) { LK.ui.setPost(x, y); return; }           // choosing a security post
-    if (LK.ui.buildMode) { this.drag = true; LK.ui.buildClick(x, y, fx, fy, false); return; }
+    if (LK.ui.buildMode) { this.drag = true; LK.ui.buildClick(x, y, fx, fy, false); LK.ui.build.lastTap = [x, y]; return; }   // (lastTap: ui.buildUse)
     // select the character under the mouse
     LK.ui.selected = LK.charAt(sx, sy);
   },
@@ -384,6 +386,7 @@ LK.zoomAt = function (sx, sy, f) {
 LK.splashOpen = false;
 LK.showSplash = function (inGame) {
   LK.splashOpen = true;
+  if (!inGame) LK.playing = false;           // the map behind the main menu is no game to autosave
   LK.splashWasSpeed = inGame ? LK.state.speed : 1;
   LK.ui.setSpeed(0); LK.ui.close();
   if (LK.ui.pickPost) LK.ui.endPickPost();                  // its banner would show over the main menu
@@ -402,6 +405,7 @@ LK.showSplash = function (inGame) {
 };
 LK.hideSplash = function () {
   LK.splashOpen = false;
+  LK.playing = true;                         // a real game runs (not only the map behind the main menu) - saves.js autosave on hide
   document.getElementById('start').classList.add('hidden');
   document.body.classList.remove('menu-open');
   LK.ui.setSpeed(LK.splashWasSpeed || 1);
@@ -500,12 +504,13 @@ LK.step = function (dt) {
     LK.supplyUpdate();
     LK.altarWatch();
   }
+  if (LK.playing) LK.playedT = (LK.playedT || 0) + sdt;      // seconds really played (saves.js: background autosave)
   if (LK.stillUpdate) LK.stillUpdate(sdt);  // distillers (stills.js): running batches count up
   // wells, water gatherers, mushrooms, cacti… (produce.js): their timers count in game minutes, once a game minute is enough
   if (LK.produceUpdate && !(S.time - (S.prodAt != null ? S.prodAt : -1e9) < 1)) { S.prodAt = S.time; LK.produceUpdate(); if (LK.respawnUpdate) LK.respawnUpdate(); }   // + harvested things coming back (harvest.js)
   // visual effects (thrown cups, particles, popups) run on real time
   LK.updateEffects(dt);
-  LK.checkLowStock();                      // low food / drinks toast
+  if ((LK._lowT = (LK._lowT || 0) + sdt) >= 0.15) { LK._lowT = 0; LK.checkLowStock(); }   // low food / drinks toast (a few times a second is plenty)
   if (LK.intro) LK.introUpdate(sdt);       // introduction mode (intro.js)
   for (const f of LK.fx) f.t -= dt;
   if (LK.fx.some(f => f.t <= 0)) LK.fx = LK.fx.filter(f => f.t > 0);
@@ -515,7 +520,25 @@ LK.step = function (dt) {
   // keep the player alive-ish: knocked-out player wakes like everyone else
 };
 
+// one frame. An error in it must never stop the game for good (a broken save, a bug): the loop goes on; when frames
+// keep failing the game is paused and the player is told - he can still open the menu, load another save, start anew
 LK.loop = function (t) {
+  try { LK.frame(t); LK._loopErr = 0; }
+  catch (e) { LK.loopError(e); }
+  requestAnimationFrame(LK.loop);
+};
+LK.loopError = function (e) {
+  LK._loopErr = (LK._loopErr || 0) + 1;
+  if (LK._loopErr === 1 && typeof console !== 'undefined') console.error('La Kurwa: error in a frame:', e);
+  if (LK._loopErr !== 30) return;                              // half a second of nothing but errors
+  try {
+    if (LK.state) LK.state.speed = 0;
+    if (LK.ui && LK.ui.setSpeed) LK.ui.setSpeed(0);
+    const el = document.getElementById('toast');
+    if (el) { el.textContent = LK.t('err.frame'); el.classList.remove('hidden'); }
+  } catch (e2) { /* nothing more to do */ }
+};
+LK.frame = function (t) {
   const dt = Math.min(0.1, (t - (LK.lastT || t)) / 1000);
   LK.lastT = t;
   LK.step(dt);
@@ -538,7 +561,6 @@ LK.loop = function (t) {
   }
   LK.ui.updateHUD(dt);
   if (LK.touchMode) LK.touch.frame();
-  requestAnimationFrame(LK.loop);
 };
 LK.IDLE_REDRAW = 500;
 // everything the picture depends on that can change while the simulation stands still
@@ -578,7 +600,7 @@ LK.boot = function () {
   LK.finalizeData();
   // dev / screenshots: start on map ID (the main menu's New game page chooses the map otherwise)
   const want = /map=([\w-]+)/.exec(location.hash);
-  if (want && LK.MAPS[want[1]]) LK.mapId = want[1];
+  if (want && Object.prototype.hasOwnProperty.call(LK.MAPS, want[1])) LK.mapId = want[1];
   const cv = document.getElementById('game');
   const ver = document.getElementById('gameVersion'); if (ver) ver.textContent = 'v' + LK.VERSION;   // main menu
   LK.Render.init(cv);
@@ -606,6 +628,7 @@ LK.boot = function () {
   $id('langRow').classList.toggle('hidden', LK.languages().length < 2);
   if ($id('mEditor')) $id('mEditor').onclick = () => { location.href = 'editor.html'; };   // not in builds without the editor
   $id('splashBack').onclick = () => LK.splashPage(null);
+  if ($id('overAgain')) $id('overAgain').onclick = () => LK.newGame();   // game over → Try again (no inline handler: CSP)
   LK.newGame();
   LK.showSplash(false);                    // main menu over a paused, slowly drifting map
   if (modded) LK.log(LK.t('log.testData'), 'warn');
@@ -613,13 +636,14 @@ LK.boot = function () {
   // dev helper: index.html#autostart skips the start screen, #demo also hires staff and fast-forwards
   if (/autostart|demo/.test(location.hash)) {
     LK.hideSplash();
+    LK.playing = false;                    // a dev / screenshot link is no game to autosave (it would replace the player's)
     if (/demo/.test(location.hash)) {
       const S = LK.state;
       for (let i = 0; i < 3; i++) LK.hire(S.applicants[0]);
       S.chars.filter(c => c.kind === 'employee').forEach((c, i) => c.task = ['bartender', 'cook', 'security'][i]);
       S.goods.ringpoles = 1; S.furn.lamp = 2; S.furn.aidkit = 1;
       const m = /demo(\d+)/.exec(location.hash);
-      for (let i = 0; i < (m ? +m[1] : 600); i++) LK.step(0.1);
+      for (let i = 0; i < (m ? Math.min(+m[1], 30000) : 600); i++) LK.step(0.1);   // (capped: a link must not hang the tab)
     }
   }
   const at = /at=([\d.]+),([\d.]+)/.exec(location.hash);   // dev: place player 1 on a tile (or exact position with decimals)
@@ -915,11 +939,14 @@ LK.boot = function () {
   if (/invent/.test(location.hash)) { LK.inventRecipes('drink'); LK.inventRecipes('dish'); }   // dev/screenshots: the staff invent recipes (needs demo staff)
   const inf = /info=(\w+)/.exec(location.hash);   // dev/screenshots: open the (i) of the staff / stats window
   if (inf) LK.ui.info[inf[1]] = true;
-  const pm = /panel=(\w+)/.exec(location.hash);
+  let pm = /panel=(\w+)/.exec(location.hash);
+  if (pm && !['menu', 'staff', 'storage', 'shop', 'build', 'help', 'map', 'game', 'stats', 'saves', 'bench', 'still', 'devitems'].includes(pm[1])) pm = null;   // known windows only
   const fsm = /fs=([\d.]+)/.exec(location.hash);   // dev/screenshots: text size
   if (fsm) LK.setFontScale(+fsm[1]);
   const bf = /bfurn=(\w+)/.exec(location.hash);   // dev/screenshots: panel=build,bfurn=KEY = placing that furniture (the bar folded)
-  if (pm) { if (pm[1] === 'build') { LK.ui.toggleBuild(); if (bf) { LK.state.furn[bf[1]] = Math.max(2, LK.state.furn[bf[1]] || 0); LK.ui.build.furn = bf[1]; LK.ui.build.mini = true; LK.ui.renderBuildBar(); } } else if (pm[1] === 'shop') { if (LK.merchantList().length) { LK.ui.openShop(LK.state.player, LK.merchantList()[0]); if (/shoptab=sell/.test(location.hash)) { LK.ui.shopTab = 'sell'; LK.ui.renderPanel(); } } } else LK.ui.toggle(pm[1]); }
+  if (pm) { if (pm[1] === 'build') { LK.ui.toggleBuild(); if (bf && Object.prototype.hasOwnProperty.call(LK.FURNITURE, bf[1])) { LK.state.furn[bf[1]] = Math.max(2, LK.state.furn[bf[1]] || 0); LK.ui.build.furn = bf[1]; LK.ui.build.mini = true; LK.ui.renderBuildBar(); } } else if (pm[1] === 'shop') { if (LK.merchantList().length) { LK.ui.openShop(LK.state.player, LK.merchantList()[0]); if (/shoptab=sell/.test(location.hash)) { LK.ui.shopTab = 'sell'; LK.ui.renderPanel(); } } } else LK.ui.toggle(pm[1]); }
+  const bt = /btool=(pick|erase|door|room)(?:-([BKS]))?/.exec(location.hash);   // dev/screenshots: panel=build,btool=door / btool=room-K (the bar folded)
+  if (bt && LK.ui.buildMode) { if (bt[1] === 'room') LK.ui.chooseRoom(bt[2] || 'B'); else LK.ui.chooseTool(bt[1]); }
   if (/gopts/.test(location.hash) && LK.ui.panel === 'game') { LK.ui.gameView = 'options'; LK.ui.renderPanel(); }   // dev/screenshots: Options page
   requestAnimationFrame(LK.loop);
 };
@@ -939,4 +966,4 @@ LK.onLangChange = function () {
   else if (LK.splashPageKind === 'whatsnew') LK.splashPage(LK.whatsNew.html(), 'whatsnew');
   else if (LK.splashPageKind) LK.splashPage(LK.splashPageKind === 'help' ? LK.ui.helpHTML() : LK.ui.aboutHTML(), LK.splashPageKind);
 };
-window.addEventListener('load', () => { LK.startLang(); LK.consent.gate(() => { LK.startLang(); if (LK.pwa) LK.pwa.register(); LK.loadAssets(LK.boot); }); });
+window.addEventListener('load', () => { LK.startLang(); LK.consent.gate(() => { LK.startLang(); if (LK.pwa) LK.pwa.register(); LK.saveStore.persist(); LK.loadAssets(LK.boot); }); });

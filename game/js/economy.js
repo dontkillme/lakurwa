@@ -472,6 +472,7 @@ LK.fire = function (c) {
   if (!c || c.kind !== 'employee') return false;
   const t = c.trip;
   if (t && t.state === 'away') { LK.log(LK.t('log.fireAway', { name: c.name }), 'warn'); return false; }
+  c.speedMul = 1; c.guardMode = null; c.guardPost = null;   // nothing of his guard duty stays with him (guards.js)
   if (t) {                                                  // just leaving: the money back; on the way back: the change
     if (t.state === 'leaving') S.money += t.money;
     else { S.money += t.change || 0; S.today.expense += t.spent || 0; }

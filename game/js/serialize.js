@@ -60,10 +60,10 @@ LK.ser = {
     }
     (def.doors || []).forEach(d => doors.push(d));
     (def.windows || []).forEach(d => windows.push(d));
-    const rows = a => a.map(r => "    '" + r + "'").join(',\n');
+    const rows = a => a.map(r => "    '" + String(r).replace(/[^A-Za-z0-9.,=~#^ \-]/g, '.') + "'").join(',\n');   // legend characters only: nothing can end the string
     const list = a => a.length ? '\n    ' + a.map(o => LK.ser.obj(o)).join(',\n    ') + '\n  ' : '';
     return '// =====================================================================\n' +
-      '//  La Kurwa map "' + (def.name || id) + '"  (edit by hand or with editor.html)\n' +
+      '//  La Kurwa map "' + String(def.name || id).replace(/[\r\n\u2028\u2029]/g, ' ') + '"  (edit by hand or with editor.html)\n' +
       '//  Every row of `ground` and `rooms` must have the same length.\n' +
       '//  ground:  ' + Object.entries(LK.GROUND_NAMES || {}).map(([k, n]) => k + ' ' + n).join(',  ') + '\n' +
       '//  rooms:   . outside   B bar room   K kitchen   S storage (required!)   X ruin\n' +
@@ -187,6 +187,10 @@ LK.parseMapText = function (txt) {
     throw new Error('no LK.MAPS["id"] = { … } entry found');
   } else def = JSON.parse(txt.replace(/^[^{]*/, '').replace(/;?\s*$/, ''));
   if (!def || !Array.isArray(def.ground) || !Array.isArray(def.rooms)) throw new Error('missing ground/rooms');
+  const id = def._id;
+  def = LK.cleanMapDef(def);                                // a file somebody sent: plain keys, typed fields, no markup (core.js)
+  if (!def) throw new Error('missing ground/rooms');
+  if (typeof id === 'string') def._id = id.replace(/[^\w-]/g, '_').slice(0, 40);
   return def;
 };
 

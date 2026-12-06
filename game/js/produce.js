@@ -41,7 +41,9 @@ LK.OBJ_ACTIONS = {
       o.prod -= n;
       if (p.regrow && o.prod < 1) o.prodNext = LK.state.time + p.every;   // picked clean: grows back from now
       c.cargo = c.cargo || LK.emptyCargo();
-      c.cargo[p.cat][p.item] = (c.cargo[p.cat][p.item] || 0) + n;
+      const cat = p.cat === 'goods' ? 'goods' : 'stock';          // never any other key of the cargo (data from a map file)
+      if (!Object.prototype.hasOwnProperty.call(cat === 'goods' ? LK.GOODS : LK.INGREDIENTS, p.item)) return false;
+      c.cargo[cat][p.item] = (c.cargo[cat][p.item] || 0) + n;
       c.load = LK.cargoLoad(c.cargo);
       LK.log(LK.t('log.gathered', { who: c.name, n, unit: LK.prodUnit(p), name: LK.prodName(p) }), 'good');
       if (c.kind === 'player') c.say(LK.t('say.gathered', { n, unit: LK.prodUnit(p) }), 1.5);
@@ -106,16 +108,31 @@ LK.JOBS.objAction = function (c, j) {
   }
   return j.phase === 'end' ? 'done' : undefined;
 };
+// the actions of a furniture type that staff may ever do (staff: true, or staff(o) - which depends on the type's data
+// only: produce.staff, harvest yield). Remembered per data entry, so a map's trees and rocks cost nothing below
+let staffActsCache = new WeakMap();
+LK.resetStaffActs = () => { staffActsCache = new WeakMap(); };   // after changing a data entry in place (tests, dev console)
+function staffActs(def, o) {
+  let l = staffActsCache.get(def);
+  if (!l) {
+    l = (def.actions || []).filter(a => { const A = LK.OBJ_ACTIONS[a], st = A && A.staff; return typeof st === 'function' ? !!st(o) : !!st; });
+    staffActsCache.set(def, l);
+  }
+  return l;
+}
 // maintenance staff with nothing to fix: the nearest object with a staff action nobody else is doing
 LK.findActionJob = function (c) {
   const S = LK.state;
   const taken = new Set(S.chars.filter(o => o !== c && o.job && o.job.type === 'objAction').map(o => o.job.target));
-  let best = null, bd = 1e9;
+  let best = null, bd = 1e9, free = null;                        // free storage places: worked out once, only when needed
   for (const o of S.world.objects) {
-    if (taken.has(o)) continue;
-    const act = LK.objActions(o, c).find(a => { const A = LK.OBJ_ACTIONS[a], st = A.staff;
-      if (!(typeof st === 'function' ? st(o) : st)) return false;
-      return !A.stores || LK.storageFree() >= A.stores(o);        // no room in the storage: don't fetch more (it would end up in a box)
+    const def = LK.FURNITURE[o.type];
+    if (!def || !def.actions || taken.has(o)) continue;
+    const acts = staffActs(def, o);
+    if (!acts.length) continue;
+    const act = acts.find(a => { const A = LK.OBJ_ACTIONS[a];
+      if (!A.can(o, c)) return false;
+      return !A.stores || (free == null ? (free = LK.storageFree()) : free) >= A.stores(o);   // no room in the storage: don't fetch more (it would end up in a box)
     });
     if (!act) continue;
     const d = LK.dist(c.x, c.y, o.x, o.y);

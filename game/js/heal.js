@@ -16,10 +16,11 @@ LK.taskNeeded = function (c) {
   if (S.chars.some(v => v.isStaff() && v !== c && v.ko > 0 && !v.dragBy && !v.rescued)) return true;   // a colleague to rescue
   if (c.task === 'cook') return S.orders.some(o => o.state === 'kitchen' && !o.worker);
   if (c.task === 'bartender') return S.orders.some(o => (o.state === 'placed' || o.state === 'bar') && !o.worker);
+  if (c.task === 'security' && LK.guardMode && LK.guardMode(c) !== 'bar') return !!LK.guardThreat(c);   // follow / stay / road (guards.js)
   if (c.task === 'security') {
     if (S.chars.some(o => LK.knownThief && LK.knownThief(o) && o.active)) return true;
     if (S.chars.some(o => o.active && ((o.kind === 'client' && o.hostile && LK.ghoulInBar(o) && (w.isBar(o.tx, o.ty) || (o.hostile.isStaff && o.hostile.isStaff()))) ||
-      (LK.feralOn && LK.feralOn(o) && (o.roamer ? w.isBar(o.tx, o.ty) : LK.dist(o.x, o.y, c.x, c.y) < 15))))) return true;
+      (LK.feralOn && LK.feralOn(o) && (o.roamer ? w.isBar(o.tx, o.ty) || (LK.ghoulHeadingIn && LK.ghoulHeadingIn(o)) : LK.dist(o.x, o.y, c.x, c.y) < 15))))) return true;
     if (!(LK.altarActive && LK.altarActive()) && S.chars.some(o => o.kind === 'rat' && !o.guardian && o.active && LK.ratCatchable && LK.ratCatchable(o) && w.isBar(o.tx, o.ty))) return true;
   }
   return false;
