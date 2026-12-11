@@ -1,5 +1,5 @@
 // Written by tools/build.js: the files the service worker (sw.js) stores for offline play, and the build id.
-self.LK_BUILD = "1.1.0-aecdc9d2e4";
+self.LK_BUILD = "1.1.0-5547608ee6";
 self.LK_FILES = ["css/style.css",
   "data/furniture.js",
   "data/items.js",

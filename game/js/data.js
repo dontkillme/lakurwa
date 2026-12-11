@@ -30,7 +30,8 @@ LK.STORAGE_PER_TILE = 10;
 // Visits: one merchant comes every game day between the `arrive` hours; after him another one follows `extraDelay`
 // game minutes later with the chance extra[0] (a third with extra[1] ...), so several may wait at the same time
 // (each with his own goods and spot, at most `max`). Each waits `stay` game minutes.
-LK.MERCHANT = { ingredients: [5, 9], furniture: [1, 3], qty: [6, 18],   // balance 2026-12: enough food / drink for about a day of guests materialsChance: 0.7, specialChance: 0.35,
+// balance 2026-12: ingredients / qty = enough food / drink for about a day of guests; building materials on every visit
+LK.MERCHANT = { ingredients: [5, 9], furniture: [1, 3], qty: [6, 18], materialsChance: 1, specialChance: 0.35,
   arrive: [8, 14], stay: 240, extra: [0.4, 0.2], extraDelay: [0, 120], max: 3, firstAt: 10 * 60,
   toolChance: 0.5 };   // toolChance: one harvesting tool (axe / pickaxe / sledgehammer, js/harvest.js) per visit
 // Order of the Holy Flame (Zakon Świętego Płomienia): rent collectors
